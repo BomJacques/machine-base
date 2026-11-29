@@ -290,13 +290,16 @@ export function templateOf(part, p = part.p) { return part?.tpl && EMITTABLE.inc
 const scaled = (shapes, k) => shapes.map((s) => (s.r != null ? { r: s.r * k, x: s.x * k, y: s.y * k } : { v: s.v.map(([x, y]) => [x * k, y * k]) }));
 PARTS.emitter = {
   label: 'Emitter', group: 'emit', hint: 'Makes things, one after another, and throws them out of its mouth. Turn it to aim.',
-  props: [pick('emits', 'Makes', 'ball', EMITTABLE.map((t) => [t, PARTS[t].label])), num('every', 'Every', 1, 0.15, 10, 0.05, 's', 'Used when no pulse is wired to it. A throttle lever speeds it up or slows it down.'), num('scale', 'Size', 1, 0.3, 2, 0.05, '×'), num('keep', 'Keep up to', 60, 1, 200, 1), pick('full', 'When full', 'stop', [['stop', 'Stop'], ['reuse', 'Reuse the oldest']]), num('speed', 'Throw', 1.5, 0, 10, 0.1), num('spread', 'Scatter', 0.3, 0, 1, 0.05), WHEN, solid(false)],
+  props: [pick('emits', 'Makes', 'ball', EMITTABLE.map((t) => [t, PARTS[t].label])), num('every', 'Every', 1, 0.15, 10, 0.05, 's', 'Used when no pulse is wired to it. A throttle lever speeds it up or slows it down.'), num('scale', 'Size', 1, 0.3, 2, 0.05, '×'), num('keep', 'Keep up to', 150, 1, 300, 1), pick('full', 'When full', 'stop', [['stop', 'Stop'], ['reuse', 'Reuse the oldest']]), pick('land', 'Landing', 'heap', [['heap', 'Pile up'], ['free', 'Roll and bounce']], 'Pile up: things settle where they land and heap on one another.'), num('speed', 'Throw', 0.8, 0, 10, 0.1), num('spread', 'Scatter', 0.5, 0, 1, 0.05), WHEN, solid(false)],
   make(p, part) {
     const t = templateOf(part, p);
     const source = PARTS[t.type].make({ ...defaultsFor(t.type), ...t.p, held: false }).bodies[0];
     const shapes = scaled(source.shapes, p.scale); const item = { type: t.type, p: { ...defaultsFor(t.type), ...t.p }, color: t.color || null };
     const bodies = [body('main', 'static', [box(0, 0.22, 0.8, 0.5)], { solid: p.solid })];
-    for (let i = 0; i < p.keep; i++) bodies.push(body(`item${i}`, 'free', shapes, { density: source.density, fric: source.fric, rest: source.rest, solid: true, spawn: true, item }));
+    // things that are to pile up hardly bounce, and round ones soon stop rolling
+    const round = shapes.some((s) => s.r != null || s.v.length >= 6);
+    const feel = p.land === 'free' ? { fric: source.fric, rest: source.rest } : { fric: source.fric, rest: source.rest * 0.25, heap: round };
+    for (let i = 0; i < p.keep; i++) bodies.push(body(`item${i}`, 'free', shapes, { density: source.density, ...feel, solid: true, spawn: true, item }));
     return { bodies, ports: [port('in', 'in', -0.54, 0.34, null, 'switch')], air: [] };
   },
 };

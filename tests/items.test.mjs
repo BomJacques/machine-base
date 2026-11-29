@@ -43,11 +43,32 @@ test('things heap up and stay: nothing is taken back, and a settled heap goes to
   const t0 = performance.now(); run(sim, 5); assert.ok(performance.now() - t0 < 1500, 'a sleeping heap is cheap');
 });
 
+test('an emitter buried by its own heap waits, and blows nothing about', () => {
+  const t = bench(); t.add('block', -1.1, 3.9, { w: 0.2, h: 2.6 }); t.add('block', 1.1, 3.9, { w: 0.2, h: 2.6 }); t.add('block', 0, 2.7, { w: 2.4, h: 0.2 });
+  const e = t.add('emitter', 0, 5.5, { emits: 'box', every: 0.3, keep: 30, speed: 0.5, spread: 0.8 });
+  const sim = t.sim(); const mine = Object.values(sim.parts.get(e.id).bodies).filter((b) => b.spawn); let fastest = 0;
+  for (let i = 0; i < 600; i++) { sim.step(1 / 30); for (const b of mine) if (b.active) fastest = Math.max(fastest, Math.hypot(b.vx, b.vy)); }
+  const made = mine.filter((b) => b.active);
+  assert.ok(made.length >= 8 && made.length < 16, `it stopped when the bin was full: ${made.length}`); assert.ok(fastest < 8, `nothing thrown: ${fastest}`);
+  assert.ok(made.every((b) => Math.abs(b.x) < 1.05 && b.y > 2.8), 'all still in the bin');
+});
+
+test('by default things pile up under the mouth instead of rolling away', () => {
+  const spread = (land) => { const t = bench(); const e = t.add('emitter', 0, 6, { emits: 'ball', every: 0.3, keep: 80, ...(land ? { land } : {}) }); const sim = run(t.sim(), 40); const mine = Object.values(sim.parts.get(e.id).bodies).filter((b) => b.spawn && b.active); assert.equal(mine.length, 80); return { far: mine.reduce((s, b) => s + Math.abs(b.x), 0) / mine.length, top: Math.max(...mine.map((b) => b.y)) }; };
+  const heap = spread(); const free = spread('free'); assert.ok(heap.far < free.far * 0.8, `${heap.far} against ${free.far}`); assert.ok(heap.top > 0.8, `a mound: ${heap.top}`);
+});
+
+test('an emitter saved with the old limits gets the new ones, and chosen ones are kept', () => {
+  const t = bench(); t.add('emitter', 0, 5); t.add('emitter', 3, 5); const raw = JSON.parse(JSON.stringify(t.doc));
+  Object.assign(raw.parts[0].p, { keep: 60, speed: 1.5, spread: 0.3 }); delete raw.parts[0].p.land; Object.assign(raw.parts[1].p, { keep: 25, speed: 4, spread: 0.3 }); delete raw.parts[1].p.land;
+  const [a, b] = cleanDoc(raw).parts; assert.deepEqual([a.p.keep, a.p.speed, a.p.spread, a.p.land], [150, 0.8, 0.5, 'heap']); assert.deepEqual([b.p.keep, b.p.speed], [25, 4]);
+});
+
 test('a sleeping heap wakes and falls when its floor slides away', () => {
   const t = bench(); t.add('block', -1.1, 3.5, { w: 0.2, h: 1.8 }); t.add('block', 1.1, 3.5, { w: 0.2, h: 1.8 }); const gate = t.add('gate', 0, 2.8, { length: 2.2 });
   const e = t.add('emitter', 0, 5.5, { emits: 'box', every: 0.3, keep: 14, speed: 0.5, spread: 0.8 });
   const sim = run(t.sim(), 12); const mine = Object.values(sim.parts.get(e.id).bodies).filter((b) => b.spawn && b.active);
-  assert.ok(mine.some((b) => b.asleep) && mine.every((b) => b.y > 2.8));
+  assert.ok(mine.length >= 10 && mine.some((b) => b.asleep) && mine.every((b) => b.y > 2.8), 'resting on the gate');
   sim.poke(gate.id); run(sim, 4); assert.ok(mine.filter((b) => b.y < 1.5).length >= 10, `fell: ${mine.filter((b) => b.y < 1.5).length}`);
 });
 

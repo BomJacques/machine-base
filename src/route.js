@@ -2,7 +2,7 @@
 import { clamp } from './geom.js';
 
 /** Connections that can be pinned into shape. Rods and springs are straight, stiff things between their two ends. */
-export const PINNABLE = new Set(['pipe', 'wire', 'belt', 'rope']);
+export const PINNABLE = new Set(['pipe', 'water', 'wire', 'belt', 'rope']);
 export const MAX_PINS = 16;
 
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -48,7 +48,7 @@ export function routePoints(a, pins, b, { route = 'curve', bend = 0.5, kind = 'p
   if (route === 'straight') return roundCorners(pts, k * 0.5);
   if (pts.length === 2) {
     if (kind === 'wire') { const mx = (a[0] + b[0]) / 2; const s = Math.min(1, k * 2); return bezier(a, lerp(lerp(a, b, 1 / 3), [mx, a[1]], s), lerp(lerp(a, b, 2 / 3), [mx, b[1]], s), b); }
-    if (kind === 'pipe') { const sag = k * 2 * Math.min(0.6, dist(a, b) * 0.18); return bezier(a, [a[0], a[1] - sag], [b[0], b[1] - sag], b); }
+    if (kind === 'pipe' || kind === 'water') { const sag = k * 2 * Math.min(0.6, dist(a, b) * 0.18); return bezier(a, [a[0], a[1] - sag], [b[0], b[1] - sag], b); }
     return pts;
   }
   // a smooth line through every pin

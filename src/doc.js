@@ -18,6 +18,7 @@ export const LINKS = {
   rope: { label: 'Rope', ends: ['point|wheel', 'point|wheel'], hint: 'Tap the start, any pulleys or pegs it goes over, then the end. An axle at one end winds it like a winch.', props: [{ k: 'slack', label: 'Slack', kind: 'num', def: 0, min: 0, max: 3, step: 0.05 }] },
   spring: { label: 'Spring', ends: ['point', 'point'], hint: 'Pulls or pushes two points back to its resting length.', props: [{ k: 'stiff', label: 'Stiffness', kind: 'num', def: 30, min: 2, max: 400, step: 1 }, { k: 'rest', label: 'Resting length', kind: 'num', def: 1, min: 0.2, max: 2, step: 0.05, unit: '×' }] },
   pipe: { label: 'Pipe', ends: ['air', 'air'], hint: 'Carries compressed air.', props: [] },
+  water: { label: 'Water pipe', ends: ['water', 'water'], hint: 'Carries water from a pump to a sink.', props: [] },
   wire: { label: 'Wire', ends: ['out', 'in'], hint: 'From a trigger’s signal to a part’s switch.', props: [{ k: 'delay', label: 'Delay', kind: 'num', def: 0, min: 0, max: 10, step: 0.1, unit: 's' }] },
 };
 export const LINK_TYPES = Object.keys(LINKS);
@@ -29,6 +30,7 @@ const ROUTE = { k: 'route', label: 'Route', kind: 'enum', def: 'curve', options:
 const COLOUR = { k: 'color', label: 'Colour', kind: 'color', def: null, look: true };
 LINKS.pipe.props.push(ROUTE, bend(0.5), THICK, COLOUR);
 LINKS.wire.props.push(ROUTE, bend(0.5), THICK, COLOUR);
+LINKS.water.props.push(ROUTE, bend(0.5), THICK, COLOUR);
 LINKS.belt.props.push(
   { k: 'style', label: 'Style', kind: 'enum', def: 'flat', options: BELT_STYLES, look: true },
   { ...THICK, label: 'Width' },
@@ -45,6 +47,7 @@ export function linkFits(type, a, b) { const [x, y] = LINKS[type].ends; return (
 export function autoLink(a, b, nameA = '', nameB = '') {
   if (a === 'wheel' && b === 'wheel') return 'belt';
   if (a === 'air' && b === 'air') return 'pipe';
+  if (a === 'water' && b === 'water') return 'water';
   if ((a === 'out' && b === 'in') || (a === 'in' && b === 'out')) return 'wire';
   const point = (k) => k === 'point';
   if (point(a) && point(b)) return [nameA, nameB].some((n) => n === 'pin' || n === 'tip' || n === 'plate') ? 'rod' : 'rope';
@@ -271,6 +274,8 @@ export function cleanDoc(raw) {
   for (const q of Array.isArray(raw.parts) ? raw.parts.slice(0, MAX_PARTS) : []) {
     if (!q || !PARTS[q.type] || typeof q.id !== 'string' || ids.has(q.id)) continue;
     ids.add(q.id);
+    // emitters saved before heaps worked properly kept to the old, low limit and threw hard; unchanged ones move on
+    if (q.type === 'emitter' && q.p && q.p.land === undefined) { q.p = { ...q.p }; for (const [k, was] of [['keep', 60], ['speed', 1.5], ['spread', 0.3]]) if (q.p[k] === was) delete q.p[k]; }
     doc.parts.push({ id: q.id, type: q.type, x: num(q.x, 0, -100, 100), y: num(q.y, 1, -20, 100), a: isModule(q.type) ? 0 : num(q.a, 0, -360, 360), layer: [0, 1, 2].includes(q.layer) ? q.layer : 1, support: ['auto', 'scaffold', 'wall', 'hung', 'off'].includes(q.support) ? q.support : 'auto', color: /^#[0-9a-f]{6}$/i.test(q.color) ? q.color : null, locked: Boolean(q.locked), p: cleanProps(q.type, q.p), ...(q.type === 'emitter' && cleanTemplate(q.tpl) ? { tpl: cleanTemplate(q.tpl) } : {}) });
   }
   for (const l of Array.isArray(raw.links) ? raw.links.slice(0, 600) : []) {

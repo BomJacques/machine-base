@@ -31,6 +31,7 @@ This used Blender 5.2 from the command line. The Blender MCP add-on was not used
 
 `node pieces.mjs` makes `art/machinebase-pieces.png`: 317 separate pieces, each once, with sizes (the list is `art/pieces-list.js`,
 redrawn after the game's own drawing code). `node sprites.mjs` makes a sheet of the 97 whole parts.
+Both were last made before the kitchen was redrawn to scale with six household things, so the house pieces on them are out of date.
 
 ## How new art would get into the game
 

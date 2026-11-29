@@ -421,3 +421,17 @@ select, select option, select optgroup { background-color: var(--panel-2); color
 .meter[data-tone="low"] .bar-track i { background: #8f9bab; }
 .meter[data-tone="high"] .bar-track i { background: #cf4a3c; }
 .meter b { text-align: right; font-variant-numeric: tabular-nums; }
+.chain { display: block; width: 100%; box-sizing: border-box; text-align: left; margin: 0 0 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--ctl); color: var(--ink); cursor: pointer; font: inherit; }
+.chain-name { display: flex; align-items: center; gap: 7px; }
+.chain-name i, .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.chain-needs { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.need { padding: 2px 7px; border-radius: 999px; border: 2px solid var(--flow); font-size: 12px; }
+.need[data-state="none"] { border-style: dashed; color: var(--ink-3); }
+.need[data-state="joined"] { background: color-mix(in srgb, var(--flow) 18%, transparent); }
+.need[data-state="wait"] { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--flow) 30%, transparent) 0 5px, transparent 5px 10px); }
+.need[data-state="good"] { background: var(--flow); color: #fff; font-weight: 650; }
+.need[data-state="good"]::after { content: " ✓"; }
+.need[data-state="much"] { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 650; }
+.need[data-state="much"]::after { content: " too much"; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 6px 0 2px; font-size: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }

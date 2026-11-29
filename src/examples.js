@@ -106,25 +106,25 @@ function choppingYard() {
   const emit = (x, y, p, a = 0) => add('emitter', x, y, p, a);
   add('label', -0.2, 7.5, { text: 'THE CHOPPING YARD', size: 0.32 });
   // boxes dropped through a wire
-  const boxes = emit(-5.6, 6.5, { emits: 'box', every: 1.9, keep: 14, scale: 0.9 });
+  const boxes = emit(-5.6, 6.5, { emits: 'box', every: 1.9, keep: 9, scale: 0.9 });
   add('wire', -5.6, 4.7, { length: 1.5 }, 12);
   add('plank', -5.3, 3.3, { length: 1.9 }, -22);
   add('block', -6.6, 1.0, { w: 0.14, h: 2 }); add('block', -3.6, 0.6, { w: 0.14, h: 1.2 });
   // cheese into the knives
-  const cheese = emit(-2.2, 6.5, { emits: 'cheese', every: 1.8, keep: 13, scale: 1.2, speed: 0.6 });
+  const cheese = emit(-2.2, 6.5, { emits: 'cheese', every: 1.8, keep: 8, scale: 1.2, speed: 0.6 });
   add('chopper', -2.2, 4.0, { blades: 3, radius: 0.7, speed: 45 });
   add('funnel', -2.2, 2.4, { top: 2, gap: 0.7, height: 0.8 });
   add('block', -0.9, 0.5, { w: 0.14, h: 1 });
   // boards carried under the guillotine
-  const boards = emit(0.0, 2.6, { emits: 'board', every: 2.8, keep: 9, scale: 0.8, speed: 0.4, spread: 0 });
+  const boards = emit(0.0, 2.6, { emits: 'board', every: 2.8, keep: 6, scale: 0.8, speed: 0.4, spread: 0 });
   add('conveyor', 1.6, 0.9, { length: 4, speed: 0.7 });
   add('guillotine', 2.2, 1.2, { drop: 1.1, every: 1.6 });
   // stone and odd shapes through a saw, into a bin
-  const stones = emit(5.2, 6.7, { emits: 'stone', every: 2.2, keep: 12 });
+  const stones = emit(5.2, 6.7, { emits: 'stone', every: 2.2, keep: 8 });
   add('saw', 5.2, 4.7, { radius: 0.65, speed: 90 }, -25);
   add('block', 4.2, 1.1, { w: 0.14, h: 2.2 }); add('block', 6.8, 1.1, { w: 0.14, h: 2.2 });
-  const odd = emit(1.9, 6.6, { emits: 'star', every: 2.6, keep: 9, speed: 1.2, spread: 0.7 }, 25);
-  const axes = addPart(doc, 'emitter', 3.4, 5.4, { p: { emits: 'axe', every: 3.6, keep: 6 }, a: 20 });
+  const odd = emit(1.9, 6.6, { emits: 'star', every: 2.6, keep: 6, speed: 1.2, spread: 0.7 }, 25);
+  const axes = addPart(doc, 'emitter', 3.4, 5.4, { p: { emits: 'axe', every: 3.6, keep: 4 }, a: 20 });
   // one lever for everything that pours
   const lever = add('throttle', -0.1, 4.9, { level: 0.34 });
   for (const e of [boxes, cheese, boards, stones, odd, axes]) join('wire', lever, 'out', e, 'in', { p: { route: 'square', bend: 0.6, color: '#5d6572' } });

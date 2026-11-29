@@ -67,7 +67,7 @@ export const MODULES = {
   m_saw: unit('Sawmill', 'mwork', 'A spinning blade cuts what passes into planks.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
   m_bottler: unit('Bottling line', 'mwork', 'Fills and corks a bottle from what passes.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
   m_lift: unit('Bucket lift', 'mwork', 'Carries things from its belt up to the belt of the module standing on it.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
-  m_pump: unit('Water pump', 'mwork', 'Pumps its tank full while the shaft turns, then the fountain plays.', [], () => chassis()),
+  m_pump: unit('Water pump', 'mwork', 'Pumps its tank full while the shaft turns, then the fountain plays. Its water can be piped away.', [], () => { const c = chassis(); c.ports.push(port('water', 'water', 0.72, -0.36, null, 'water out')); return c; }),
   m_chopper: unit('Chopper', 'mwork', 'A knife worked by the shaft chops whatever passes along its belt.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
   m_dynamo: unit('Dynamo', 'elec', 'Makes electricity while the shaft turns. Wire it to lights, switches, batteries and motors.', [], () => { const c = chassis(); c.ports.push(port('out', 'out', 0.72, 0.36, null, 'power out')); return c; }),
 };

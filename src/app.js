@@ -6,7 +6,9 @@ import { SUPPORT_MODES, SUPPORT_CHOICES, SUPPORT_STYLES, supportable } from './s
 import { loadRenders } from './rendered.js';
 import { createHouse, keepUnder, houseView } from './houseui.js';
 import { isHouse } from './house.js';
-import { isAppliance } from './appliances.js';
+import { isAppliance, FLOWS } from './appliances.js';
+import { itemBox } from './housedraw.js';
+import { mainPorts } from './houselinks.js';
 import { LIGHTS } from './cozy.js';
 import { createSound, soundOf } from './sound.js';
 import { isModule, couplings, DRIVE_PROPS, CASINGS } from './modules.js';
@@ -35,7 +37,7 @@ const WORLDS = { Earth: { gravity: 12, air: 0.05, grip: 1, bounce: 1 }, Moon: { 
 
 const S = {
   doc: newDoc(), look: { ...LOOK_DEFAULTS }, view: { x: 0, y: undefined, zoom: 1 }, snap: { grid: 0, gears: true },
-  tab: 'Engine', layer: 1, tool: 'select', linkType: 'auto', pending: null, pointer: null, sel: null, pin: null,
+  tab: 'Engine', layer: 1, tool: 'select', linkType: 'auto', pair: null, pending: null, pointer: null, sel: null, pin: null,
   mode: 'edit', playing: false, armed: false, recording: false, fps: 30, length: 20, rate: 1,
   sim: null, take: null, viewer: null, frame: 0,
   pen: { color: INKS[0], width: 0.05, erase: false }, x: { ...EXPORT_DEFAULTS }, sound: false, volume: 0.6, stageOnly: false, message: 'Welcome in. Press Run to wake the workshop, or tap parts to add your own.', busy: null,
@@ -162,6 +164,7 @@ function adopt(raw) {
   if (SUPPORT_MODES.some(([k]) => k === look.support)) S.look.support = look.support;
   if (SUPPORT_STYLES.some(([k]) => k === look.supportStyle)) S.look.supportStyle = look.supportStyle;
   if (typeof look.supportLoose === 'boolean') S.look.supportLoose = look.supportLoose;
+  if (typeof look.flow === 'boolean') S.look.flow = look.flow;
   S.take = cleanTake(raw.take); S.viewer = null; S.frame = 0;
   return true;
 }
@@ -304,7 +307,7 @@ function paint() {
   if (stage.width !== Math.round(s.w * d) || stage.height !== Math.round(s.h * d)) { stage.width = Math.round(s.w * d); stage.height = Math.round(s.h * d); }
   const ctx = stage.getContext('2d'); const sim = shown();
   const edit = S.mode === 'edit';
-  drawMachine(ctx, sim, { look: S.look, view: screenView(), live: !edit }, stage.width, stage.height);
+  drawMachine(ctx, sim, { look: S.look, view: screenView(), live: !edit, guide: house.guide() }, stage.width, stage.height);
   const c = cam(); ctx.setTransform(d, 0, 0, d, 0, 0);
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2b67e8';
   paintSelection(ctx, c, sim, accent);
@@ -317,7 +320,7 @@ function paint() {
 function paintChip() {
   const el = document.getElementById('modechip'); if (!el) return;
   let text = '';
-  if (S.tool === 'connect' && S.mode === 'edit') text = S.pending ? connectPrompt() : 'Connect: tap a dot, then another';
+  if (S.tool === 'connect' && S.mode === 'edit') text = S.pending ? connectPrompt() : house.inside() ? 'Tap a machine, then a household item' : 'Connect: tap a dot, then another';
   else if (S.tool === 'draw') text = S.pen.erase ? 'Erase: drag over lines' : 'Draw: lines started on a part stay with it';
   else if (S.mode === 'live') text = `${S.recording ? '● Recording' : S.playing ? 'Running' : 'Paused'}: drag things, tap switches`;
   else if (S.mode === 'take') text = 'Playing back a take. Reset to edit.';
@@ -494,7 +497,26 @@ function allPorts(sim) {
   }
   return out;
 }
-const PORT_COLOUR = { wheel: '#e7a91f', point: '#2b67e8', air: '#2f9e8f', out: '#2fa14f', in: '#cf4a3c' };
+const PORT_COLOUR = { wheel: '#e7a91f', point: '#2b67e8', air: '#2f9e8f', out: '#2fa14f', in: '#cf4a3c', water: '#3573d6' };
+/** The colour of a dot: in a house, the colour of what goes through it. */
+function portColour(def) {
+  if (!house.inside()) return PORT_COLOUR[def.kind];
+  const need = { wheel: 'turn', in: 'power', out: 'power', water: 'water' }[def.kind] || (def.kind === 'air' ? (/steam|heat/.test(def.name) ? 'heat' : 'cold') : null);
+  return need ? FLOWS[need].colour : PORT_COLOUR[def.kind];
+}
+/** Outlines the thing picked for joining, and everything that would go with it. */
+function paintPair(ctx, c, sim) {
+  const first = S.pair && partById(S.doc, S.pair); if (!first) return;
+  const box = (x0, y0, x1, y1) => { const [a, b] = c.toScreen(x0, y1); const [d, e] = c.toScreen(x1, y0); ctx.strokeRect(a - 4, b - 4, d - a + 8, e - b + 8); };
+  for (const q of [first, ...house.matches(first.id)]) {
+    const held = q === first; ctx.lineWidth = held ? 4 : 3; ctx.strokeStyle = held ? '#2b67e8' : '#17a34a'; ctx.setLineDash(held ? [] : [8, 5]);
+    const r = boundsOf(sim, q); if (r) box(r[0], r[1], r[2], r[3]);
+    if (isAppliance(q.type)) { const i = itemBox(sim.world, q.type); box(i.x0, i.y0, i.x1, i.y1); }
+  }
+  ctx.setLineDash([]);
+}
+/** The dots on offer: all of them, or in a house just the ones that matter. */
+const connectPorts = (sim) => (house.simple() ? allPorts(sim).filter((q) => isAppliance(q.part.type) || mainPorts(q.part).includes(q.def.name)) : allPorts(sim));
 const goesOver = (part) => part.type === 'pulley' || part.type === 'peg' || part.type === 'crank';
 const ropeInHand = () => S.pending && (S.linkType === 'rope' || (S.linkType === 'auto' && S.pending.kind === 'point'));
 function portFits(port) {
@@ -512,11 +534,14 @@ function paintPorts(ctx, c, sim) {
       ctx.beginPath(); pts.forEach((p, i) => { const q = c.toScreen(...p); if (i) ctx.lineTo(...q); else ctx.moveTo(...q); }); ctx.lineTo(...S.pointer); ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = '#2b67e8'; ctx.stroke(); ctx.setLineDash([]);
     }
   }
-  for (const port of allPorts(sim)) {
+  // in a house the dots shrink with the picture, so that they do not bury the machines
+  const dot = house.inside() ? Math.max(5, Math.min(touchy() ? 10 : 8, c.k * 0.22)) : touchy() ? 10 : 8;
+  for (const port of connectPorts(sim)) {
     const [x, y] = c.toScreen(...port.at); const ok = portFits(port); const held = S.pending && S.pending.end.part === port.end.part && S.pending.end.port === port.end.port;
-    if (!ok && !held) { ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fillStyle = PORT_COLOUR[port.def.kind]; ctx.fill(); ctx.globalAlpha = 1; continue; }
-    ctx.beginPath(); ctx.arc(x, y, held ? 10 : 7, 0, Math.PI * 2); ctx.fillStyle = PORT_COLOUR[port.def.kind]; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+    if (!ok && !held) { ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fillStyle = portColour(port.def); ctx.fill(); ctx.globalAlpha = 1; continue; }
+    ctx.beginPath(); ctx.arc(x, y, held ? dot + 4 : dot, 0, Math.PI * 2); ctx.fillStyle = portColour(port.def); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
   }
+  paintPair(ctx, c, sim);
   ctx.restore();
 }
 function connectPrompt() {
@@ -526,7 +551,9 @@ function connectPrompt() {
 }
 function portsNear(sx, sy) {
   const c = cam(); const list = [];
-  for (const port of allPorts(shown())) { const [x, y] = c.toScreen(...port.at); const d = Math.hypot(sx - x, sy - y); if (d < 22) list.push({ ...port, d, ok: portFits(port) }); }
+  // in a house a tap near a thing picks the thing; only right on a dot does the dot answer
+  const reach = house.inside() && !S.pending ? (touchy() ? 15 : 10) : touchy() ? 30 : 22;
+  for (const port of connectPorts(shown())) { const [x, y] = c.toScreen(...port.at); const d = Math.hypot(sx - x, sy - y); if (d < reach) list.push({ ...port, d, ok: portFits(port) }); }
   const fit = list.filter((p) => p.ok); const near = (fit.length ? fit : []).sort((a, b) => a.d - b.d);
   return near.filter((p) => p.d < near[0]?.d + 3);
 }
@@ -537,8 +564,34 @@ function finishPending(port) {
   S.pending = null;
   setMessage(result.error || result.note || `${LINKS[result.link.type].label} joined.`); render();
 }
+/** In a house, tapping two things joins them: a machine and a household item, in either order. */
+function houseTap(sx, sy) {
+  if (!S.pair && portsNear(sx, sy).length) return false;
+  const item = house.itemAt(...cam().toWorld(sx, sy));
+  const hit = item ? null : pick(sx, sy, true);
+  const part = item || (hit?.kind === 'part' ? partById(S.doc, hit.id) : null);
+  if (!part) { if (!S.pair) return false; S.pair = null; setMessage('Nothing picked.'); render(); return true; }
+  const first = S.pair && partById(S.doc, S.pair);
+  if (first && isAppliance(first.type) !== isAppliance(part.type)) { S.pair = null; house.pair(first, part); render(); return true; }
+  if (first?.id === part.id) { S.pair = null; setMessage('Put down again.'); render(); return true; }
+  S.pair = part.id; setMessage(isAppliance(part.type) ? `${PARTS[part.type].label} picked. Now tap a machine to feed it.` : `${PARTS[part.type].label} picked. Now tap a household item.`); render(); return true;
+}
+/**
+ * In a house, a first tap often lands on a dot (a module's middle is one). A second tap on a thing of the other
+ * sort, away from the dots, then joins everything the two can share.
+ */
+function pairFromDot(sx, sy) {
+  const c = cam(); const tight = touchy() ? 15 : 10;
+  if (connectPorts(S.sim).some((q) => { const [x, y] = c.toScreen(...q.at); return Math.hypot(sx - x, sy - y) < tight && portFits(q); })) return false;
+  const first = partById(S.doc, S.pending.end.part);
+  const under = () => { const h = pick(sx, sy, true); return h?.kind === 'part' ? partById(S.doc, h.id) : null; };
+  const thing = house.itemAt(...c.toWorld(sx, sy)) || under();
+  if (!first || !thing || isAppliance(first.type) === isAppliance(thing.type)) return false;
+  S.pending = null; house.pair(first, thing); render(); return true;
+}
 /** A tap while connecting. Returns whether it did anything. */
 function connectTap(sx, sy) {
+  if (house.inside() && (S.pending ? pairFromDot(sx, sy) : houseTap(sx, sy))) return true;
   const near = portsNear(sx, sy);
   if (S.pending && ropeInHand()) {
     // a pulley or peg on the way goes into the route; tapping the last one again ties the rope off there
@@ -577,7 +630,7 @@ function addAt(type, wx, wy) {
   if (!made) return null;
   S.sel = { kind: 'part', id: made.id }; S.tool = 'select'; refreshStageTools();
   if (!/meshed|same shaft|Bolted on/.test(S.message)) setMessage(`${type === 'row' ? 'Dominoes' : PARTS[type].label} added. Drag it into place. ${PARTS[type]?.hint || ''}`);
-  renderPanel(); render(); return made;
+  house.dropped(made.id); renderPanel(); render(); return made;
 }
 function addAtCentre(type) {
   // a tapped module bolts on to the end of the engine
@@ -789,7 +842,7 @@ function gestures() {
     if (e.type === 'pointercancel') { g = was; cancel(); g = null; return; }
     if (was.type === 'connect') {
       S.pointer = null;
-      if (!was.started) connectTap(was.sx, was.sy);
+      if (!was.started) { connectTap(was.sx, was.sy); if (was.moved && S.pair) connectTap(was.x, was.y); } // in a house, dragged from one thing to the other
       else if (was.moved) connectTap(was.x, was.y); // dragged from one dot to another
       return;
     }
@@ -802,17 +855,25 @@ function gestures() {
     }
     if (['move', 'turn', 'size', 'wheel', 'wheelsize'].includes(was.type) && was.moved) {
       if (was.type !== 'turn') { const p = was.part; for (const l of S.doc.links) if (l.type === 'rod' && (l.a.part === p.id || l.b.part === p.id)) { const note = fitRail(S.doc, l); if (note) setMessage(note); } }
-      finishEdit(); return;
+      finishEdit(); if (was.type === 'move') house.dropped(was.part.id); return;
     }
     if (was.type === 'grab') { S.sim.letGo(); if (!was.moved && was.part) poke(was.part.id); render(); return; }
     if (was.type === 'lever') { if (S.mode === 'edit') finishEdit(); else setMessage(`Lever at ${(S.sim.parts.get(was.part.id).clock * was.part.p.max).toFixed(1)}×.`); return; }
     if (was.type === 'poke' && !was.moved) { poke(was.hit.id); return; }
     if (!was.moved) {
+      // a tap on a household thing, below the floor or above it, lists what could feed it
+      if (S.tool === 'select' && S.mode === 'edit') {
+        const tapped = was.hit?.kind === 'part' ? partById(S.doc, was.hit.id) : null;
+        const item = tapped && isAppliance(tapped.type) ? tapped : was.hit ? null : house.itemAt(...cam().toWorld(was.sx, was.sy));
+        if (item) { selectIt({ kind: 'part', id: item.id }); house.openNeeds(item.id, e.clientX, e.clientY); return; }
+      }
       if (was.hit) { if (was.hit.id !== S.sel?.id) S.pin = null; selectIt(was.hit, { tab: was.hit.kind === 'link' }); }
       else if (was.type === 'pan' && S.sel) selectIt(null);
     } else if (was.type === 'pan') save();
   };
   stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+  // Safari follows a lifted finger with a click on whatever is under it by then, such as a list that has just opened
+  stage.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
   // if the screen ever loses a finger or Pencil without saying it lifted, let go of it all the same
   stage.addEventListener('lostpointercapture', (e) => { if ((g && e.pointerId === g.id) || touches.has(e.pointerId)) up({ type: 'pointercancel', pointerId: e.pointerId, pointerType: e.pointerType }); });
   stage.addEventListener('wheel', (e) => { e.preventDefault(); const [sx, sy] = local(e); zoomAt(Math.exp(-e.deltaY * 0.0015), sx, sy); }, { passive: false });
@@ -842,6 +903,7 @@ const sweep = () => { if (S.mode !== 'live') { reset(); return; } S.sim.sweep();
 function poke(id) { if (S.sim.poke(id)) { const q = partById(S.doc, id); setMessage(`${PARTS[q.type].label} poked.`); if (!S.playing) render(); } }
 function contextFor(id, x, y) {
   const part = partById(S.doc, id); if (!part) return;
+  if (isAppliance(part.type)) { house.openNeeds(id, x, y); return; }
   S.sel = { kind: 'part', id }; renderPanel(); render();
   openMenuAt(x, y, [
     { label: 'Settings…', testid: 'ctx-settings', onClick: () => selectIt({ kind: 'part', id }, { tab: true }) },
@@ -857,12 +919,12 @@ function contextFor(id, x, y) {
 }
 function setTool(t) {
   if (t === 'connect' || t === 'draw') { if (S.mode !== 'edit') toEdit({ quiet: true }); }
-  S.tool = t; S.pending = null; S.pointer = null; refreshStageTools(); if (S.tab === 'Links' || S.tab === 'Draw') renderPanel(); render();
+  S.tool = t; S.pending = null; S.pair = null; S.pointer = null; refreshStageTools(); if (S.tab === 'Links' || S.tab === 'Draw') renderPanel(); render();
 }
 function refreshStageTools() {
   for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', String(b.dataset.tool === S.tool));
   const bar = document.getElementById('toolbar2'); if (!bar) return;
-  bar.textContent = ''; bar.hidden = !(S.tool === 'connect' || S.tool === 'draw');
+  bar.textContent = ''; bar.hidden = !((S.tool === 'connect' && !house.simple()) || S.tool === 'draw');
   if (S.tool === 'connect') bar.append(h('button', { type: 'button', class: 'btn vb', testid: 'bar-auto', onClick: connectNow }, 'Connect all'), ...['auto', ...LINK_TYPES].map((t) => h('button', { type: 'button', class: 'btn vb', testid: `bar-link-${t}`, 'aria-pressed': String(S.linkType === t), onClick: () => setLinkType(t) }, t === 'auto' ? 'Auto' : LINKS[t].label)));
   if (S.tool === 'draw') bar.append(...INKS.map((c) => h('button', { type: 'button', class: 'swatch', style: `background:${c}`, 'aria-label': `Pen colour ${c}`, 'aria-pressed': String(!S.pen.erase && S.pen.color === c), testid: `bar-ink-${c.slice(1)}`, onClick: () => { S.pen.color = c; S.pen.erase = false; refreshStageTools(); renderPanel(); render(); } })), h('button', { type: 'button', class: 'btn vb', testid: 'bar-erase', 'aria-pressed': String(S.pen.erase), onClick: () => { S.pen.erase = !S.pen.erase; refreshStageTools(); renderPanel(); render(); } }, 'Erase'));
 }
@@ -1175,10 +1237,12 @@ function applyPanelFilter() {
 }
 // the house game keeps to its own file; this is all it is given
 const house = createHouse({
-  S, h, btn, section, hint, chip: (type, label) => chip(type, label), change: (fn) => change(fn), setMessage: (m) => setMessage(m), renderPanel: () => renderPanel(), shownSim: () => shown(),
+  S, h, btn, section, hint, boolRow: (q) => boolRow(q), render: () => render(), menu: (x, y, items, label, id) => openMenuAt(x, y, items, label, id),
+  refreshTools: () => refreshStageTools(),
+  startPairing: () => { S.linkType = 'auto'; setTool('connect'); renderPanel(); setMessage('Tap a machine, then a household item. Or the other way round.'); }, chip: (type, label) => chip(type, label), change: (fn) => change(fn), setMessage: (m) => setMessage(m), renderPanel: () => renderPanel(), shownSim: () => shown(),
   setLook: (k, v) => { S.look[k] = v; save(); renderPanel(); render(); },
   workshopDoc: () => exampleById('cozy').make(),
-  replaceDoc: (doc, view) => { dropTake(); S.doc = doc; S.sel = null; S.pending = null; S.view = view; rebuild(); hist.reset(snapState()); save(); buildStrip(); refreshMachinePill(); house.settle(); render(); },
+  replaceDoc: (doc, view) => { dropTake(); S.doc = doc; S.sel = null; S.pending = null; S.view = view; rebuild(); hist.reset(snapState()); save(); buildStrip(); refreshMachinePill(); house.settle(); setTool('select'); render(); },
 });
 const SECTIONS = { House: () => house.sections(), Engine: engineSections, Goldberg: goldbergSections, Items: itemsSections, Part: partSections, Links: linkSections, Run: runSections, Look: lookSections, Draw: drawSections, Export: exportSections };
 function renderPanel() {
@@ -1240,7 +1304,7 @@ async function openFile(e) {
   try {
     const raw = JSON.parse(await file.text());
     if (!cleanDoc(raw?.doc || raw)) throw new Error('not a Machine Base file');
-    house.stash(); toEdit({ quiet: true }); adopt(raw); S.sel = null; rebuild(); remember(); save(); buildStrip(); renderPanel(); render(); refreshMachinePill(); house.settle(); setMessage(`Opened ${S.doc.name}.`);
+    house.stash(); toEdit({ quiet: true }); adopt(raw); house.prepare(S.doc); S.sel = null; rebuild(); remember(); save(); buildStrip(); renderPanel(); render(); refreshMachinePill(); house.settle(); setMessage(`Opened ${S.doc.name}.`);
   } catch (err) { setMessage(`That file could not be opened: ${err.message}.`); }
 }
 function menuBar() {
@@ -1427,7 +1491,7 @@ function start() {
   let restored = false;
   if (LAYOUT.resume) { try { restored = adopt(JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')); } catch { /* start fresh */ } }
   if (!restored) { S.doc = exampleById('cozy').make(); S.look.light = 'evening'; }
-  rebuild(); hist.reset(snapState());
+  house.prepare(S.doc); rebuild(); hist.reset(snapState());
   build();
   loadRenders(() => render());
   house.resume();

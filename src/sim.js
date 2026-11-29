@@ -3,7 +3,7 @@
 //   rigid bodies that are loose, pinned on an axle, or sliding on a rail; contacts with friction and bounce;
 //   cogs, shafts and belts as one shared turning train with exact ratios; rods, ropes over pulleys, and springs;
 //   compressed air moving between parts through pipes; and signals travelling along wires.
-import { isAppliance, newState, stepAppliance, steamy, STATE, HEAT_VENT } from './appliances.js';
+import { isAppliance, newState, stepAppliance, steamy, airy, STATE, HEAT_VENT } from './appliances.js';
 import { place, unplace, rad, TAU, clamp, massOf, ropeGeometry } from './geom.js';
 import { collide } from './collide.js';
 import { PARTS, TOOTHED, RECEIVERS, describe } from './parts.js';
@@ -18,8 +18,12 @@ const MESH_SLACK = 0.05;
 const SHAFT_SLACK = 0.07;
 const MOVABLE = (b) => (b.dof === 'free' || b.dof === 'pin' || b.dof === 'slide') && !b.frozen && !b.asleep;
 /** The most loose things in play at once, and the most sliced pieces kept. */
-export const MAX_LOOSE = 260;
+export const MAX_LOOSE = 400;
 export const MAX_PIECES = 110;
+/** How quickly a round thing that is to pile up stops rolling once it is on the floor or on the heap. */
+const ROLL = 9;
+/** How far into something else an emitter will let a new thing out. */
+const SNUG = 0.03;
 /** With more loose things than this on the move, steps are a little longer so that the machine keeps up. */
 const CROWD = 50;
 const loose = (b) => b.spawn || b.dynamic;
@@ -111,6 +115,8 @@ export function createSim(doc) {
     const b = {
       ...spec, id: `${part ? part.id : 'world'}:${spec.key}`, part, i: sim.bodies.length,
       x: pose.x, y: pose.y, a: pose.a, a0: pose.a, w: 0, vx: 0, vy: 0, vs: 0, s: 0, spin: 0, active: true, frozen: false, k: 1,
+      // every body starts with every field that is looked at each step, which keeps them quick to read
+      onPile: false, onBelt: false, heap: spec.heap === true, cx: NaN, cy: NaN, ca: NaN, world: null, box: null,
       fric: spec.fric ?? 0.5, rest: spec.rest ?? 0.2, solid: spec.solid !== false, layer: spec.layer ?? (part ? part.layer ?? 1 : 1), stamped: 0, carry: null, asleep: false, still: 0, touch: false, item: spec.item || (spec.dof === 'free' && part ? { type: part.type, p: part.p, color: part.color } : null),
     };
     const md = massOf(spec.shapes, spec.density ?? 2);
@@ -149,7 +155,7 @@ export function createSim(doc) {
       const node = { id: `${part.id}:${pocket.name}`, part: part.id, name: pocket.name, V: pocket.V, n: pocket.V * (pocket.P ?? ATM), jet: 0 };
       P.air[pocket.name] = node; sim.air.push(node);
     }
-    if (isAppliance(part.type)) { P.h = newState(part.type); P.vented = 0; sim.homes.push(P); }
+    if (isAppliance(part.type)) { P.h = newState(); P.vented = { heat: 0, cold: 0 }; P.hoses = []; sim.homes.push(P); }
     if (m.sensor) P.sensor = m.sensor.shapes.map((s) => boxed(s.r != null ? (() => { const [x, y] = place(part.x, part.y, a, s.x, s.y); return { r: s.r, x, y }; })() : { v: s.v.map(([x, y]) => place(part.x, part.y, a, x, y)) }));
   }
   // the floor and the side walls
@@ -177,6 +183,12 @@ export function createSim(doc) {
       const a = A.P.air[A.name]; const b = B.P.air[B.name]; if (!a || !b || a === b) continue;
       let one = null; if (A.P.part.type === 'bellows') one = a; else if (B.P.part.type === 'bellows') one = b;
       sim.pipes.push({ link, a, b, G: PIPE_G, one });
+      continue;
+    }
+    if (link.type === 'water') {
+      // water is pumped from a turning pump into a household thing
+      const [from, to] = A.P.part.type === 'm_pump' ? [A, B] : [B, A];
+      if (from.P.part.type === 'm_pump' && to.P.hoses) to.P.hoses.push(from.P);
       continue;
     }
     if (link.type === 'wire') {
@@ -224,7 +236,10 @@ export function createSim(doc) {
   for (const P of sim.parts.values()) if (isModule(P.part.type)) joints.push({ A: P.bodies[P.def.takeFrom], B: P.bodies.take, ratio: 1, kind: 'gear', rank: 0 });
   for (const P of sim.parts.values()) if (P.part.type === 'm_gearbox') joints.push({ A: P.bodies.shaft, B: P.bodies.out, ratio: Number(P.part.p.ratio) * (P.part.p.reverse ? -1 : 1), kind: 'gear', rank: 0 });
   buildTrains(sim, belts, joints);
-  if (sim.homes.length) { const hot = steamy(sim); for (const P of sim.homes) P.steam = Boolean(P.air.heat) && hot.has(P.air.heat); }
+  if (sim.homes.length) {
+    sim.steamAir = steamy(sim); const plain = airy(sim);
+    for (const P of sim.homes) { P.steam = { heat: sim.steamAir.has(P.air.heat), cold: sim.steamAir.has(P.air.cold) }; P.air_ = { heat: plain.has(P.air.heat), cold: plain.has(P.air.cold) }; }
+  }
   findMeshes(sim, TOOTHED);
   sim.tied = new Set(sim.links.flatMap((l) => [l.A?.body?.i, l.B?.body?.i]));
 
@@ -240,7 +255,7 @@ export function createSim(doc) {
   /** A piece sliced from something: made while the machine runs, and made again the same way to play a take back. */
   sim.addPiece = (rec) => {
     const P = sim.parts.get(rec.part); if (!P) return null;
-    const b = addBody({ key: `piece${sim.born.length}`, dof: 'free', shapes: rec.shapes, density: rec.density, fric: rec.fric, rest: rec.rest, solid: true, layer: rec.layer, item: rec.item, dynamic: true }, P.part, { x: rec.x, y: rec.y, a: rec.a });
+    const b = addBody({ key: `piece${sim.born.length}`, dof: 'free', shapes: rec.shapes, density: rec.density, fric: rec.fric, rest: rec.rest, heap: rec.heap, solid: true, layer: rec.layer, item: rec.item, dynamic: true }, P.part, { x: rec.x, y: rec.y, a: rec.a });
     sim.born.push(rec);
     if (rec.ore) { b.item = null; sim.ore.push(b); }
     return b;
@@ -359,10 +374,18 @@ function wakeNear(sim, x, y, r) { for (const b of sim.bodies) if (b.asleep && Ma
 /** A steady scatter: the same machine always throws the same way. */
 const chance = (n) => { const v = Math.sin(n * 12.9898) * 43758.5453; return v - Math.floor(v); };
 
+/** Whether a body put down here would be clear of these others, give or take a light touch. */
+function roomFor(b, x, y, a, others) {
+  const kept = [b.x, b.y, b.a]; b.x = x; b.y = y; b.a = a; const here = worldShapes(b);
+  const clear = others.every((q) => { const there = worldShapes(q); return here.every((s) => there.every((o) => apart(s.box, o.box) || collide(s, o).every((c) => (c.bx - c.ax) * c.nx + (c.by - c.ay) * c.ny < SNUG))); });
+  [b.x, b.y, b.a] = kept; b.cx = NaN;
+  return clear;
+}
+
 function drop(sim, P) {
   const pool = Object.values(P.bodies).filter((b) => b.spawn); if (!pool.length) return;
   let b = pool.find((q) => !q.active); let old = null;
-  if (!b) { if (P.part.p.full !== 'reuse') return; old = b = pool.reduce((m, q) => (q.born < m.born ? q : m), pool[0]); }
+  if (!b) { if (P.part.p.full !== 'reuse') return true; old = b = pool.reduce((m, q) => (q.born < m.born ? q : m), pool[0]); }
   const { part } = P; const emitter = part.type === 'emitter'; const n = P.drops + 1;
   let x = b.homeX; let y = b.homeY; let vx = 0; let vy = -1; let a = 0; let w = ((n % 3) - 1) * 0.6;
   if (emitter) {
@@ -371,18 +394,21 @@ function drop(sim, P) {
     x = part.x + ux * out - uy * off; y = part.y + uy * out + ux * off; vx = ux * speed; vy = uy * speed; a = (chance(n + 0.71) - 0.5) * TAU * p.spread; w = (chance(n + 0.13) - 0.5) * 6 * p.spread;
   }
   // nothing comes out while the mouth is blocked, or while there is already as much about as can be worked out
-  let count = 0;
+  let count = 0; const near = [];
   for (const q of sim.bodies) {
     if (q.dof !== 'free' || !q.active || q === old) continue;
     count++;
-    if (q.layer === b.layer && Math.hypot(q.x - x, q.y - y) < (q.radiusOut + b.radiusOut) * 0.45) return;
+    if (q.layer === b.layer && Math.hypot(q.x - x, q.y - y) < q.radiusOut + b.radiusOut) near.push(q);
   }
-  if (count >= MAX_LOOSE) return;
+  if (count >= MAX_LOOSE) return true;
+  // releasing one thing inside another would blow the heap apart, so the new one must have room
+  if (near.length && !roomFor(b, x, y, a, near)) return false;
   if (old) wakeNear(sim, old.x, old.y, old.radiusOut + 0.8);
   b.active = true; b.born = ++P.drops; b.stamped = 0; b.carry = null; b.frozen = false; b.solid = true; b.asleep = false; b.still = 0;
   b.x = x; b.y = y; b.a = a; b.vx = vx; b.vy = vy; b.w = w; b.px = x; b.py = y; b.pa = a; b.noCut = 0;
   sim.dirty = true;
   log(sim, part.id, 'drop');
+  return true;
 }
 
 /** Cutting machines slice whatever their blades are in the middle of. */
@@ -405,11 +431,13 @@ function cut(sim) {
   }
 }
 function split(sim, P, b, halves, [[ax, ay], [bx, by]]) {
-  const kept = sim.bodies.filter((q) => q.dynamic && q.active);
-  if (kept.length > MAX_PIECES - 2) { retire(sim, kept[0]); retire(sim, kept[1]); }
+  // nothing already lying about is taken away to make room: with too much of it, things pass through uncut
+  let pieces = 0; let about = 0;
+  for (const q of sim.bodies) if (q.dof === 'free' && q.active) { about++; if (q.dynamic) pieces++; }
+  if (pieces + (b.dynamic ? 1 : 2) > MAX_PIECES || about + 1 > MAX_LOOSE) return;
   const len = Math.hypot(bx - ax, by - ay) || 1; const nx = -(by - ay) / len; const ny = (bx - ax) / len;
   const parent = { x: b.x, y: b.y, a: b.a, vx: b.vx, vy: b.vy, w: b.w };
-  const base = { part: b.part.id, layer: b.layer, density: b.density ?? 2, fric: b.fric, rest: b.rest, item: b.item, ore: sim.ore.includes(b), x: parent.x, y: parent.y, a: parent.a };
+  const base = { part: b.part.id, layer: b.layer, density: b.density ?? 2, fric: b.fric, rest: b.rest, heap: Boolean(b.heap), item: b.item, ore: sim.ore.includes(b), x: parent.x, y: parent.y, a: parent.a };
   const stamped = b.stamped;
   retire(sim, b);
   halves.forEach((shapes, i) => {
@@ -448,7 +476,8 @@ function settleReceiver(sim, P, dt, first = false) {
   if (part.type === 'feeder' || part.type === 'emitter') {
     const every = part.type === 'feeder' ? part.p.interval : part.p.every;
     if (wired) { if (rose) drop(sim, P); } else if (!first) {
-      if (on || part.type === 'feeder') { if (level == null || level > 0.02) { P.clock -= dt * P.level; if (P.clock <= 0) { drop(sim, P); P.clock += every; } } }
+      if (on || part.type === 'feeder') { if (level == null || level > 0.02) { P.clock -= dt * P.level; // an emitter with something in the way lets go as soon as it is clear
+        if (P.clock <= 0) { if (drop(sim, P) === false && part.type === 'emitter') P.clock = 1e-6; else P.clock += every; } } }
     } else P.clock = 0.25;
     return;
   }
@@ -536,7 +565,7 @@ function airStep(sim, h) {
   for (const P of sim.parts.values()) {
     const { type, p } = P.part;
     if (isModule(type)) moduleAir(P, h, flow, sim.t);
-    else if (type === 'h_micro') { const n = P.air.heat; if (n.n / n.V > ATM) { const had = n.n; flow(n, null, HEAT_VENT, h); P.vented += had - n.n; } } else if (type === 'compressor') { const n = P.air.a; if (P.active && n.n / n.V < p.max) n.n += p.rate * h; } else if (type === 'valve') { if (P.active) flow(P.air.in_, P.air.out_, 10, h); else flow(P.air.out_, null, 10, h); } else if (type === 'nozzle') flow(P.air.a, null, 0.9, h);
+    else if (P.vented) { for (const key in P.air) { const n = P.air[key]; if (n.n / n.V > ATM) { const had = n.n; flow(n, null, HEAT_VENT, h); P.vented[key] += had - n.n; } } } else if (type === 'compressor') { const n = P.air.a; if (P.active && n.n / n.V < p.max) n.n += p.rate * h; } else if (type === 'valve') { if (P.active) flow(P.air.in_, P.air.out_, 10, h); else flow(P.air.out_, null, 10, h); } else if (type === 'nozzle') flow(P.air.a, null, 0.9, h);
     else if (type === 'whistle') flow(P.air.a, null, 0.6, h);
     else if (type === 'piston') { const n = P.air.a; n.V = 0.06 + p.bore * p.bore * 1.6 * P.bodies.main.s; } else if (type === 'bellows') {
       const n = P.air.a; const b = P.bodies.main; n.V = 0.1 + p.width * (b.travel - b.s);
@@ -639,6 +668,8 @@ function solveContacts(sim, pairs, h, found) {
     if (!list.length) continue;
     // remember each point in both bodies, so that later pushes are measured from where they have moved to
     A.touch = true; B.touch = true;
+    // on the floor or against another loose thing, as in a heap; ramps and the like are left to be rolled down
+    if (!B.part || B.dof === 'free') A.onPile = true; if (!A.part || A.dof === 'free') B.onPile = true;
     // nothing dozes off while it rests on something that can move: a belt, a piston, a lever, a gate
     if (A.belt || A.dof !== 'static' && A.dof !== 'free') B.onBelt = true; if (B.belt || B.dof !== 'static' && B.dof !== 'free') A.onBelt = true;
     for (const c of list) {
@@ -758,7 +789,7 @@ function solveRope(sim, l) {
 
 function step(sim, dt) {
   let busy = 0; for (const b of sim.bodies) if (b.dof === 'free' && b.active && !b.asleep) busy++;
-  const n = Math.max(1, Math.round(dt / (busy > CROWD ? SUB * 1.6 : SUB))); const h = dt / n; const g = sim.world.gravity;
+  const n = Math.max(1, Math.round(dt / (busy > CROWD * 2 ? SUB * 2.1 : busy > CROWD ? SUB * 1.6 : SUB))); const h = dt / n; const g = sim.world.gravity;
   let pairs = nearPairs(sim, dt); sim.dirty = false;
   // only what is in play is stepped
   let act = sim.bodies.filter((b) => b.active);
@@ -831,7 +862,11 @@ function step(sim, dt) {
     }
     for (const b of act) {
       if (!b.active || b.frozen || b.asleep) continue;
-      if (b.dof === 'free') { b.vx = (b.x - b.px) / h; b.vy = (b.y - b.py) / h; b.w = (b.a - b.pa) / h; } else if (b.dof === 'pin') b.w = (b.a - b.pa) / h; else if (b.dof === 'slide') b.vs = (b.s - b.ps) / h;
+      if (b.dof === 'free') {
+        b.vx = (b.x - b.px) / h; b.vy = (b.y - b.py) / h; b.w = (b.a - b.pa) / h;
+        // anything riding a belt, a piston or a gate is left to travel
+        if (b.heap && b.onPile && !b.onBelt && b.vx * b.vx + b.vy * b.vy < 9) { b.w *= 1 - ROLL * h; b.vx *= 1 - ROLL * 0.35 * h; }
+      } else if (b.dof === 'pin') b.w = (b.a - b.pa) / h; else if (b.dof === 'slide') b.vs = (b.s - b.ps) / h;
     }
     contactSpeeds(sim, found, h);
     for (const l of sim.links) {
@@ -851,7 +886,7 @@ function step(sim, dt) {
   for (const b of sim.bodies) {
     if (b.dof !== 'free' || !b.active) continue;
     const resting = b.touch && !b.onBelt && !b.asleep && !b.frozen && !sim.tied.has(b.i) && sim.grabbed?.b !== b && Math.hypot(b.vx, b.vy) < 0.12 && Math.abs(b.w) < 0.5;
-    b.still = resting ? b.still + dt : 0; b.touch = false; b.onBelt = false;
+    b.still = resting ? b.still + dt : 0; b.touch = false; b.onBelt = false; b.onPile = false;
     if (b.still > 0.6) { b.asleep = true; b.vx = b.vy = b.w = 0; }
   }
   // rope pulleys roll with their rope, and loose things that leave the world are put away

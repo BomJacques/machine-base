@@ -105,7 +105,7 @@ export function planSupports(parts, world, look) {
 function build(parts, world, look, asked) {
   // under a house, the roof of the workings is the underside of the floor
   const W = world.width / 2; const H = world.ground ? world.ground - 0.15 : world.height; const walls = world.walls !== false;
-  const units = parts.map((part) => { const g = geometry(part); return { part, layer: layerOf(part), g, x0: g.x0, x1: g.x1, y0: g.y0, y1: g.y1, firm: isModule(part.type) || FIRM.has(part.type), solid: !NOT_IN_THE_WAY.has(part.type) }; });
+  const units = parts.map((part) => { const g = geometry(part); return { part, layer: layerOf(part), g, x0: g.x0, x1: g.x1, y0: g.y0, y1: g.y1, firm: isModule(part.type) || FIRM.has(part.type), solid: !NOT_IN_THE_WAY.has(part.type) && !part.type.startsWith('h_') }; });
   // what it is held by: the stand or the pivot of a part that has one, otherwise all of its underside
   for (const u of units) u.base = u.g.seat ? { x0: u.g.seat.x0, x1: u.g.seat.x1, y0: u.g.seat.y } : { x0: u.x0, x1: u.x1, y0: u.y0 };
   const layers = new Map(); for (const u of units) { if (!layers.has(u.layer)) layers.set(u.layer, []); layers.get(u.layer).push(u); }

@@ -12,10 +12,11 @@ import { decorArt, paintLight } from './cozy.js';
 import { OBJECTS, OBJECT_COLOURS } from './items.js';
 import { itemArt, drawThing, drawItems } from './itemdraw.js';
 import { planSupports } from './supports.js';
-import { houseArt, drawHouseBack, drawHouseFront } from './housedraw.js';
+import { houseArt, drawHouseBack, drawHouseFront, shake } from './housedraw.js';
+import { FLOWS, ITEM_TYPES, isAppliance } from './appliances.js';
 import { drawSupports } from './supportdraw.js';
 
-export const LOOK_DEFAULTS = Object.freeze({ style: 'workshop', line: 1.6, grid: true, shadow: true, effects: true, pipes: true, wires: true, labels: false, haze: true, mains: 1, network: false, light: 'day', casing: 'clear', support: 'auto', supportStyle: 'mixed', supportLoose: false, paper: null });
+export const LOOK_DEFAULTS = Object.freeze({ style: 'workshop', line: 1.6, grid: true, shadow: true, effects: true, pipes: true, wires: true, labels: false, haze: true, mains: 1, network: false, light: 'day', casing: 'clear', support: 'auto', supportStyle: 'mixed', supportLoose: false, flow: true, paper: null });
 export const STYLES = [['workshop', 'Workshop'], ['blueprint', 'Blueprint'], ['ink', 'Ink'], ['night', 'Night shift'], ['silhouette', 'Silhouette']];
 
 const BASE = { steel: '#8f9bab', brass: '#d3a03c', copper: '#c8703f', iron: '#5d6572', wood: '#b98a55', rubber: '#d4574e', cork: '#dcb583', paint: '#3f8f83', red: '#cf4a3c', cream: '#efe6cf', hose: '#4a4f57', belt: '#3b3b40', rope: '#a58455' };
@@ -208,7 +209,7 @@ Object.assign(ART, MODULE_ART, mechArt(gearPath), decorArt(), itemArt(), houseAr
 for (const type of Object.keys(OBJECTS)) ART[type] = (p, s, { at, color }) => { const b = s.bodies.main; at(b, () => drawThing(p, b.shapes, type, color)); };
 
 // within one depth layer, back to front
-const LAYER = { h_light: 0.6, h_micro: 0.6, ...Object.fromEntries(Object.keys(OBJECTS).map((k) => [k, 10])), emitter: 9.5, throttle: 5, wire: 8.5, saw: 8.2, chopper: 8.2, guillotine: 8.3, window: -1, shelf: -0.5, rug: -0.2, ...Object.fromEntries(Object.keys(MODULE_ART).map((k) => [k, 0.5])), waterwheel: 3, windmill: 3, escapement: 3, rack: 3.5, geneva: 4, worm: 4, ratchet: 4, clutch: 4, handcrank: 4, clockwork: 4, battery: 5, switch: 5, bulbs: 8.5, plant: 8, lantern: 8, kettle: 8, cat: 8.8, tinkerer: 8.8, label: 0, sensor: 1, conveyor: 2, funnel: 2, bellows: 2, slider: 3, cog: 4, pulley: 4, crank: 4, motor: 4, compressor: 5, tank: 5, valve: 5, gauge: 5, whistle: 5, nozzle: 5, timer: 5, lamp: 5, bell: 5, button: 5, pad: 5, cam: 6, paddle: 6, piston: 6, plank: 7, block: 7, peg: 7, gate: 7, hammer: 8, lever: 8, feeder: 9, box: 10, domino: 10, weight: 10, ball: 11 };
+const LAYER = { ...Object.fromEntries(ITEM_TYPES.map((t) => [t, 0.6])), ...Object.fromEntries(Object.keys(OBJECTS).map((k) => [k, 10])), emitter: 9.5, throttle: 5, wire: 8.5, saw: 8.2, chopper: 8.2, guillotine: 8.3, window: -1, shelf: -0.5, rug: -0.2, ...Object.fromEntries(Object.keys(MODULE_ART).map((k) => [k, 0.5])), waterwheel: 3, windmill: 3, escapement: 3, rack: 3.5, geneva: 4, worm: 4, ratchet: 4, clutch: 4, handcrank: 4, clockwork: 4, battery: 5, switch: 5, bulbs: 8.5, plant: 8, lantern: 8, kettle: 8, cat: 8.8, tinkerer: 8.8, label: 0, sensor: 1, conveyor: 2, funnel: 2, bellows: 2, slider: 3, cog: 4, pulley: 4, crank: 4, motor: 4, compressor: 5, tank: 5, valve: 5, gauge: 5, whistle: 5, nozzle: 5, timer: 5, lamp: 5, bell: 5, button: 5, pad: 5, cam: 6, paddle: 6, piston: 6, plank: 7, block: 7, peg: 7, gate: 7, hammer: 8, lever: 8, feeder: 9, box: 10, domino: 10, weight: 10, ball: 11 };
 
 function partState(sim, part) { const P = sim.parts.get(part.id); return P ? { part, def: P.def, bodies: P.bodies, active: P.active, out: P.out, ring: P.ring, sound: P.sound, touching: P.touching || P.press > 0, clock: P.clock, P } : null; }
 export const colorOf = (part) => part.color || BASE[part.p.material] || OBJECT_COLOURS[OBJECTS[part.type] ? part.type : ''] || BASE[PART_COLOR[part.type]] || BASE.steel;
@@ -275,7 +276,7 @@ export function paintBelt(p, loop, look, travel, way = 1) {
 }
 
 /** Parts whose drawing has no rim of the right size where a belt would sit: they get a drive pulley of their own. */
-const needsPulley = (type) => isModule(type) || ['h_micro', 'cam', 'paddle', 'worm', 'waterwheel', 'windmill'].includes(type);
+const needsPulley = (type) => isModule(type) || isAppliance(type) || ['cam', 'paddle', 'worm', 'waterwheel', 'windmill'].includes(type);
 /** A drive pulley on its bearing, turning with the shaft under it, so that a belt is seen to be driving something. */
 function drivePulley(p, sim, body) {
   const c = p.ctx; const r = body.radius; const part = body.part;
@@ -325,13 +326,38 @@ function drawBelts(p, sim, layer) {
       for (const q of sim.doc.parts) { if (!isModule(q.type) || !depths.has(layerOf(q))) continue; c_.beginPath(); c_.rect(-1000, -1000, 2000, 2000); c_.rect(q.x - 1, q.y - 0.8, 2, 1.6); c_.clip('evenodd'); }
     }
     for (const W of [A, B]) if (needsPulley(W.part.type) && !tucked(W)) drivePulley(p, sim, W);
-    paintBelt(p, beltLoop(shape, l.p.crossed), l.p, beltTravel(A.a + (A.spin || 0), A.radius), beltWay(A));
+    paintBelt(p, beltLoop(shape, l.p.crossed), coded(sim, p) && !l.p.color ? { ...l.p, color: FLOWS.turn.colour, trim: '#fff3c4' } : l.p, beltTravel(A.a + (A.spin || 0), A.radius), beltWay(A));
     c_.restore();
     for (const [x, y] of l.pins || []) p.disc(x, y, 0.05 + 0.03 * l.p.thick, p.fill(BASE.steel));
   }
 }
 
+/** In a house, connections are coloured by what flows along them, unless that is switched off. */
+const coded = (sim, p) => Boolean(sim.world.ground) && p.look.flow !== false && !p.pal.flat && p.look.style !== 'ink';
+/** Beads moving along a run that has something coming down it. */
+function beads(p, pts, t, color = '#ffffff') {
+  let left = ((t * 0.9) % 0.5);
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [ax, ay] = pts[i]; const [bx, by] = pts[i + 1]; const d = Math.hypot(bx - ax, by - ay); if (d < 1e-6) continue;
+    for (; left < d; left += 0.5) p.disc(ax + ((bx - ax) * left) / d, ay + ((by - ay) * left) / d, 0.032, color, null);
+    left -= d;
+  }
+}
+/** Water pipes carry nothing the air simulation knows about, so they are drawn from the links themselves. */
+function drawHoses(p, sim, layer) {
+  for (const l of sim.doc.links) {
+    if (l.type !== 'water' || linkLayer(sim, l) !== layer) continue;
+    const pts = linkRoute(sim, l); if (!pts) continue;
+    const w = 0.1 * l.p.thick; p.path(pts, false); p.finish(null, p.pal.line, w + p.lw); p.path(pts, false); p.finish(null, l.p.color || p.fill(FLOWS.water.colour), w);
+    const pump = [l.a, l.b].map((e) => sim.parts.get(e.part)).find((P) => P?.part.type === 'm_pump');
+    if (pump && Math.abs(pump.bodies.shaft.w) > 0.5) beads(p, pts[0] && pump.part.id === l.a.part ? pts : pts.slice().reverse(), sim.t, '#d6ecff');
+    for (const [x, y] of [pts[0], pts[pts.length - 1]]) { p.disc(x, y, w * 0.72, p.fill(BASE.brass)); p.disc(x, y, w * 0.28, p.pal.line, null); }
+    for (const [x, y] of l.pins) p.disc(x, y, w * 0.8, p.fill(BASE.brass));
+  }
+}
+
 function drawPipes(p, sim, layer) {
+  drawHoses(p, sim, layer);
   for (const q of sim.pipes) {
     if (q.auto || linkLayer(sim, q.link) !== layer) continue;
     const l = q.link; const pts = linkRoute(sim, l); if (!pts) continue;
@@ -339,8 +365,10 @@ function drawPipes(p, sim, layer) {
     const path = () => p.path(pts, false);
     const pressure = Math.max(0, Math.min(1, ((q.a.n / q.a.V + q.b.n / q.b.V) / 2 - 1) / 2.5));
     path(); p.finish(null, p.pal.line, w + p.lw);
-    path(); p.finish(null, l.p.color || p.pal.hose, w);
-    if (pressure > 0.02) { c.save(); c.globalAlpha = 0.35 + pressure * 0.65; path(); p.finish(null, p.pal.accent, w * (0.25 + pressure * 0.4)); c.restore(); }
+    const flowing = coded(sim, p) ? FLOWS[sim.steamAir?.has(q.a) ? 'heat' : 'cold'].colour : null;
+    path(); p.finish(null, l.p.color || flowing || p.pal.hose, w);
+    if (flowing && pressure > 0.03) beads(p, pts, sim.t);
+    if (pressure > 0.02 && !flowing) { c.save(); c.globalAlpha = 0.35 + pressure * 0.65; path(); p.finish(null, p.pal.accent, w * (0.25 + pressure * 0.4)); c.restore(); }
     for (const [end, [x, y]] of [[l.a, pts[0]], [l.b, pts[pts.length - 1]]]) {
       const part = sim.parts.get(end.part)?.part;
       if (part && isModule(part.type)) { const s = Math.max(0.2, w * 1.9); p.rect(x, y, s, s, p.fill(BASE.iron), 0.03); for (const dx of [-1, 1]) for (const dy of [-1, 1]) p.disc(x + dx * s * 0.32, y + dy * s * 0.32, 0.014, p.pal.paper, null); }
@@ -387,7 +415,8 @@ function drawWires(p, sim) {
   const c = p.ctx; c.save();
   for (const w of sim.wires) {
     const pts = linkRoute(sim, w.link); if (!pts) continue;
-    const l = w.link; const ink = w.v ? p.pal.accent : l.p.color || p.pal.line;
+    const l = w.link; const power = coded(sim, p); const ink = power ? l.p.color || FLOWS.power.colour : w.v ? p.pal.accent : l.p.color || p.pal.line;
+    if (power) { c.setLineDash([]); c.globalAlpha = 1; p.path(pts, false); p.finish(null, p.pal.line, p.lw * 3.4 * l.p.thick); p.path(pts, false); p.finish(null, ink, p.lw * 2.2 * l.p.thick); if (w.v) beads(p, pts, sim.t, '#fff7b0'); for (const [x, y] of l.pins) p.disc(x, y, 0.045, ink); continue; }
     c.setLineDash(w.v ? [0.14, 0.05] : [0.03, 0.08]); if (w.v) c.lineDashOffset = -sim.t * 0.8;
     c.globalAlpha = w.v ? 0.95 : l.p.color ? 0.9 : 0.55; p.path(pts, false); p.finish(null, ink, p.lw * (w.v ? 1.4 : 0.9) * l.p.thick);
     c.globalAlpha = 1;
@@ -476,7 +505,7 @@ export function drawMachine(ctx, sim, opts, W, H) {
   const px = Math.max(0.6, H / 900) / cam.k * Math.pow(opts.view?.zoom || 1, 0.5);
   const p = pen(ctx, pal, look, px); p.look = look;
   const halfW = sim.world.width / 2;
-  if (look.grid && !opts.transparent) {
+  if (look.grid && !opts.transparent && !sim.world.ground) {
     ctx.beginPath();
     for (let x = -Math.floor(halfW); x <= halfW; x++) { ctx.moveTo(x, 0); ctx.lineTo(x, sim.world.height); }
     for (let y = 1; y <= sim.world.height; y++) { ctx.moveTo(-halfW, y); ctx.lineTo(halfW, y); }
@@ -488,7 +517,7 @@ export function drawMachine(ctx, sim, opts, W, H) {
     if (sim.world.walls) for (const x of [-halfW, halfW]) p.line(x, 0, x, sim.world.height, pal.line, p.lw * 1.4);
   }
   const house = sim.world.ground && !opts.transparent;
-  if (house) drawHouseBack(p, sim);
+  if (house) { const [dx, dy] = shake(sim); ctx.translate(dx, dy); drawHouseBack(p, sim); }
   const parts = sim.doc.parts.slice().sort((a, b) => layerOf(a) - layerOf(b) || (LAYER[a.type] ?? 5) - (LAYER[b.type] ?? 5));
   const drawPart = (part, shadow) => {
     const s = partState(sim, part); if (!s) return;
@@ -538,7 +567,7 @@ export function drawMachine(ctx, sim, opts, W, H) {
   }
   if (look.wires) drawWires(p, sim);
   if (look.effects) drawEffects(p, sim);
-  if (house) drawHouseFront(p, sim);
+  if (house) drawHouseFront(p, sim, opts.guide || null);
   drawInk(p, sim, null);
   if (!opts.transparent && !sim.world.ground) paintLight(ctx, sim, look.light, [-halfW - 30, -30, 2 * halfW + 60, sim.world.height + 60]);
   if (look.network && !opts.transparent) drawNetwork(p, sim);

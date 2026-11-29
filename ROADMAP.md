@@ -26,8 +26,9 @@ The aim: machinery that just runs. Connect modular equipment for different funct
 
 Over-engineered machines under the ground work the household things above. One growing house; requests, puzzles and free play; mishaps are the fun; no engineering rules beyond logical connections; more is more.
 
-- Done: the kitchen (light, then microwave), Professor Quill and Dennis the orb, four kinds of mishap, richer scaffolding.
-- Next: more rooms (bathroom, parlour), water pipes so that pumps feed something, puzzle jobs with limited parts, bigger and scrollable cellars, resting rooms you are not looking at.
+- Done: the kitchen, Professor Quill and Dennis the orb, richer scaffolding.
+- Done (polish): six household things drawn to scale, water pipes, three ways of connecting, colour coding and chain status, a pointer at what is needed, livelier mishaps.
+- Next: play it on a real iPad; then the growing house, more rooms (bathroom, parlour) and puzzle jobs with limited parts.
 
 ## Future phase: detail on the units
 
@@ -41,6 +42,13 @@ Asked for on 29 November 2026.
 - The owner or the house keeps acquiring new items, and each needs a new route of power.
 - So a house can end up a skyscraper, or an efficient builder can keep it a reasonable height.
 - Building is a side-scrolling system in the manner of Townscaper: add horizontally or vertically.
+
+Decided on 29 November 2026:
+
+- The house **rises by itself** as machines need room.
+- Rooms are **free blocks, added at any time**.
+- Height is a matter of **design only** for now: reactions to it, nothing punished.
+- It comes after the kitchen has been polished (done; waiting to be played).
 
 Suggested groundwork (not yet agreed):
 
@@ -72,7 +80,7 @@ The direction: a cozy machine game for all ages. Free play: no lessons, scores o
 ## Known limits
 
 - Two dimensions, seen from the side.
-- A big heap with the cutters busy is the heaviest thing the machine does (about 20 ms a frame on this desktop computer; not measured on an iPad).
+- A big heap still on the move (300 or more things, or busy cutters) is the heaviest thing the machine does (about 20 ms a frame on this desktop computer; not measured on an iPad). Settled heaps cost little.
 - Supports are drawn only: they do not carry or block anything, and do not steer round belts, pipes or moving parts.
 - Modules are one size and cannot be turned.
 - A worm can be turned backwards by its cog, which a real one resists. Water wheels need no water supply.

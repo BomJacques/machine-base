@@ -10,23 +10,30 @@ Machine Base is a fork of Vehicle Base. It keeps the screen layout, menus, undo,
 
 Open `MachineBase.html` in a browser (Safari, Chrome, Edge). It starts in the **Tinkerer’s workshop** in evening light: press **Run**.
 
-## The house (first slice: the kitchen)
+## The house (first room: the kitchen)
 
-Open the **House** tab and press **Enter the house**. The house stands above ground; you build the machines that work it underneath, then press **Run**. Professor Quill asks for things and Dennis the orb explains, in a text box you tap through.
+Open the **House** tab and press **Enter the house**. The house stands above ground; you build the machines that work it underneath, then press **Run**. Professor Quill asks for things and Dennis the orb explains, in a text box you tap through. Once the kitchen is lit, the rest can be done in any order.
 
-| Job | What it needs |
+| Thing | Needs | Too much does this |
+|---|---|---|
+| Light | Electricity | The bulb pops |
+| Microwave | Turning and steam | The plate flies; dinner burns; it goes bang |
+| Toaster | Electricity and turning | Toast hits the ceiling; smoke and flames |
+| Kettle | Steam and electricity | Stewed tea; a geyser; a zap |
+| Sink and tap | Water | The kitchen floods |
+| Fridge | Turning and air | It walks off; it freezes into a glacier |
+
+**Where each comes from:** electricity from a turning dynamo (switches and batteries only pass it on), turning from an engine or other drive, steam from a boiler, air from a compressor, water from a pump. There are no other rules: it only has to connect and really work. **More is more.**
+
+### Connecting
+
+| Way | How |
 |---|---|
-| **Light the kitchen** | Electricity from a turning dynamo (boiler, steam engine, dynamo), wired to the LIGHT socket. Switches and batteries pass it on but cannot make it. |
-| **Cook the frozen dinner** | A turning wheel belted to the microwave’s drive, and steam piped to its heat inlet. |
+| Tap two things | **Tap a machine, then an item** (or the connect tool). Everything the machine and whatever is bolted to it can give is joined at once. Dragging from one to the other works too. |
+| Tap what is needed | Tap a household thing, below the floor or above it, or its row under **What drives what**, and pick a supplier. The same list takes a connection off. |
+| Join by itself | Switch it on, then set a machine down underneath a thing. |
 
-There are no rules about how, only that it connects and really works. **More is more:**
-
-| Too much of | What happens |
-|---|---|
-| Dynamos wired to the light (three) | The bulb pops |
-| Turning speed (over 90 rpm) | The plate leaves |
-| Steam (two boilers’ pipes) | Charcoal |
-| Steam (three) | The microwave goes bang |
+**Colour coding:** electricity is green, turning gold, steam orange, air teal, water blue, on connections, dots and socket tags. Machines are ringed and named in the colour of each thing they work for, with a lamp that is green when working and amber when waiting. A pointer marks what the present job still needs. **Show every dot** brings back all the workshop connection points and kinds.
 
 **Ask Dennis** says what is missing; **Dennis shows one way** builds a working answer. The house and your workshop machine are saved apart. Machines in the air get scaffolding, wall brackets or hangers; mix them from the Part tab.
 
@@ -94,13 +101,13 @@ Where stacked modules would turn one shaft at two speeds (above a gearbox, say),
 
 | Thing | What it does |
 |---|---|
-| **Heaps** | Loose things stay where they land and pile up. Settled ones doze to save effort and wake when knocked, or when what they rest on moves. **Sweep up** clears them. |
-| **Emitter** | Makes any thing, over and over. Pick one from its list, or select a thing in your machine and tap **Emit copies of this** to copy its size and colour. Set how often, size, throw, scatter, how many to keep, and **Stop** or **Reuse the oldest** when full. |
+| **Heaps** | Loose things stay where they land and pile up; nothing is taken away to make room. Settled ones doze to save effort and wake when knocked, or when what they rest on moves. **Sweep up** clears them. |
+| **Emitter** | Makes any thing, over and over. Pick one from its list, or select a thing in your machine and tap **Emit copies of this** to copy its size and colour. Set how often, size, throw, scatter, how many to keep (150 to start, up to 300), and **Stop** or **Reuse the oldest** when full. **Landing: Pile up** (the start setting) makes things settle and heap on one another; **Roll and bounce** lets them run. It waits while its mouth is buried. |
 | **Throttle lever** | Drag the knob, even while running. Wire it to emitters, droppers, hoppers, motors, engines, belts or cutters: left is stopped, right is fastest. **Add a throttle** does the wiring. |
 | **Things** | Ball, crate, domino, weight, triangle, hexagon, star, stone block, board, axe, log, barrel, anvil, cheese wedge, loose cog, bottle. |
 | **Cutters** | Slicing wire, spinning saw, knife wheel, guillotine, and the Chopper module. Pieces are real shapes that fall, pile up and can be cut again until they are too small. |
 
-Limits, to keep it quick: 260 loose things and 110 cut pieces at once. Past 110 pieces the oldest go.
+Limits, to keep it quick: 400 loose things at once, 110 of them cut pieces. At the limit emitters wait and cutters let things pass uncut.
 
 ## Supports
 
@@ -183,7 +190,7 @@ npm run package
 | `cozy.js`, `sound.js` | Decor and the light of the day; workshop sounds |
 | `items.js`, `itemdraw.js` | Things, slicing, cutters and the throttle |
 | `supports.js`, `supportdraw.js` | Scaffolding, wall brackets and hangers |
-| `house.js`, `appliances.js`, `housedraw.js`, `houseui.js` | The house game: story and saving, what reaches the appliances, how it looks, its screen |
+| `house.js`, `appliances.js`, `houselinks.js`, `housedraw.js`, `houseui.js` | The house game: story, what reaches each household thing, the easy ways of connecting, how it looks, its screen |
 | `rendered.js`, `renderart.js` | The Blender boiler trial |
 | `route.js`, `belt.js`, `network.js` | The shape of connections and their pins; belt styles; auto connect |
 | `collide.js`, `geom.js` | Where shapes overlap, and the small geometry |
