@@ -405,3 +405,19 @@ select, select option, select optgroup { background-color: var(--panel-2); color
 .panel-body[data-wide="1"] .group-body > .colour-row { grid-column: 1 / -1; }
 .row .seg.many { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; justify-self: stretch; margin: 4px 0; }
 .row .seg.many .segbtn { border-bottom: 1px solid var(--line-2); padding: 0 4px; }
+
+/* the house: an old-fashioned text box over the foot of the stage, and meters for what reaches upstairs */
+.talk { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 3; box-sizing: border-box; width: min(640px, calc(100% - 24px)); display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; background: #171a2b; color: #f4f1e4; border: 3px solid #e8dfc0; border-radius: 10px; box-shadow: 0 0 0 3px #171a2b, 0 8px 20px rgba(0, 0, 0, .35); cursor: pointer; font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Courier New", monospace; }
+.talk[hidden] { display: none; }
+.talk canvas { width: 60px; height: 60px; flex: none; border-radius: 6px; background: #2b3152; }
+.talk-words { flex: 1; min-width: 0; }
+.talk strong { display: block; color: #ffd15c; font-size: 13px; letter-spacing: .04em; }
+.talk p { margin: 4px 0 0; min-height: 3em; font-size: 14px; line-height: 1.45; }
+.talk-more { align-self: flex-end; flex: none; min-width: 44px; min-height: 44px; border: 0; background: none; color: #f4f1e4; font: inherit; font-size: 18px; cursor: pointer; }
+@media (max-width: 620px) { .talk { bottom: 92px; } .talk canvas { width: 44px; height: 44px; } }
+.meter { display: grid; grid-template-columns: 76px 1fr 70px; gap: 8px; align-items: center; padding: 4px 0; }
+.meter .bar-track { height: 10px; border-radius: 6px; background: var(--line-2); overflow: hidden; border: 1px solid var(--line); }
+.meter .bar-track i { display: block; width: 0; height: 100%; background: #4fbf6a; }
+.meter[data-tone="low"] .bar-track i { background: #8f9bab; }
+.meter[data-tone="high"] .bar-track i { background: #cf4a3c; }
+.meter b { text-align: right; font-variant-numeric: tabular-nums; }

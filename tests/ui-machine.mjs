@@ -32,7 +32,7 @@ const pixels = () => ev(() => { const c = document.querySelector('[data-testid="
 
 await wait(500);
 const start = await ev(() => ({ title: document.title, tabs: [...document.querySelectorAll('.tab')].map((t) => t.textContent), parts: window.__machineBase.S.doc.parts.length, name: window.__machineBase.S.doc.name, chips: document.querySelectorAll('.chipbtn').length }));
-check('it opens in the workshop, with Engine, Goldberg, Items and Cozy tabs and the parts palette', start.title === 'Machine Base' && start.tabs.length === 10 && start.tabs.slice(0, 4).join() === 'Engine,Goldberg,Items,Cozy' && start.parts > 25 && start.name === 'Tinkerer’s workshop' && start.chips >= 45, start);
+check('it opens in the workshop, with Engine, Goldberg, Items and House tabs (and no Cozy tab) and the parts palette', start.title === 'Machine Base' && start.tabs.length === 10 && start.tabs.slice(0, 4).join() === 'Engine,Goldberg,Items,House' && !start.tabs.includes('Cozy') && start.parts > 25 && start.name === 'Tinkerer’s workshop' && start.chips >= 45, start);
 check('the stage is drawn', (await pixels()).colours > 12);
 await shot('start');
 
@@ -41,14 +41,14 @@ check('it opens in evening light', (await ev(() => window.__machineBase.S.look.l
 const shopStill = await pixels(); await q('stage-run').click(); await wait(2500);
 const shop = await ev(() => { const sim = window.__machineBase.S.sim; const P = (t) => [...sim.parts.values()].filter((p) => p.part.type === t); return { engine: P('m_engine')[0].bodies.shaft.w, wind: P('windmill')[0].bodies.main.w, water: P('waterwheel')[0].bodies.main.w, lit: P('bulbs').every((p) => p.active), jam: sim.jammed.size }; });
 check('Run wakes the workshop: engine, wind and water turn and the lights are on', Math.abs(shop.engine) > 0.5 && Math.abs(shop.wind) > 0.3 && Math.abs(shop.water) > 0.3 && shop.lit && shop.jam === 0 && (await pixels()).h !== shopStill.h, shop);
-await shot('workshop'); await q('stage-reset').click(); await q('tab-Cozy').click(); await wait(200);
+await shot('workshop'); await q('stage-reset').click(); await q('tab-Look').click(); await wait(200);
 const lights = new Set(); for (const l of ['day', 'evening', 'night', 'cycle']) { await q(`light-${l}`).click(); await wait(300); lights.add((await pixels()).h); await shot(`light-${l}`); }
 check('the four lights each look different', lights.size === 4, lights.size);
 await q('stage-sound').click(); await wait(200); const on = await ev(() => window.__machineBase.S.sound);
 await q('stage-run').click(); await wait(1800); await q('stage-run').click(); await q('num-volume').fill('0.3'); await q('num-volume').press('Enter'); await q('stage-sound').click(); await wait(150);
 check('sound switches on and off from the stage, with a volume, and runs without trouble', on && !(await ev(() => window.__machineBase.S.sound)) && (await ev(() => window.__machineBase.S.volume)) === 0.3 && errors.length === 0, errors.slice(0, 2));
 await q('stage-reset').click(); await q('menu-file').click(); await q('file-new').click(); await wait(200);
-await q('tab-Cozy').click(); await q('add-window').click(); await q('add-cat').click(); await wait(200);
+await q('tab-Look').click(); await q('add-window').click(); await q('add-cat').click(); await wait(200);
 const company = (await doc()).parts;
 check('a window is added to the back layer and a cat in front of it', company[0].type === 'window' && company[0].layer === 0 && company[1].type === 'cat' && company[1].layer === 1, company.map((p) => [p.type, p.layer]));
 const catAt = company[1]; await q('stage-run').click(); await wait(400); await click(await at(catAt.x, catAt.y)); await wait(300);
@@ -61,7 +61,7 @@ const sw = (await doc()).parts.find((p) => p.type === 'switch'); const lit = () 
 await wait(1200); const before = await lit(); await click(await at(sw.x, sw.y)); await wait(500);
 check('the knife switch puts the lights out', before === true && (await lit()) === false, [before, await lit()]);
 await shot('bench'); await q('stage-reset').click(); await wait(200);
-await q('example-grand').click(); await q('tab-Cozy').click(); await q('light-day').click(); await q('tab-Engine').click(); await wait(300);
+await q('example-grand').click(); await q('tab-Look').click(); await q('light-day').click(); await q('tab-Engine').click(); await wait(300);
 
 // ---------- the engine ----------
 const live = () => ev(() => { const S = window.__machineBase.S; const sim = S.sim; const P = (t) => [...sim.parts.values()].find((q) => q.part.type === t); return { t: sim.t, rpm: -P('m_engine').bodies.shaft.w * 9.5493, ore: sim.ore.filter((b) => b.active).length, joints: sim.couplings.length, jam: sim.jammed.size }; });
@@ -271,7 +271,7 @@ check('Reset puts everything back where it was drawn', Math.abs(after.y - 4) < 1
 // ---------- a part can always be moved ----------
 const stuck = [];
 const kinds = [];
-for (const tab of ['Engine', 'Goldberg', 'Items', 'Cozy']) { await q(`tab-${tab}`).click(); await wait(150); kinds.push(...await ev(() => [...document.querySelectorAll('.chipbtn')].map((b) => b.dataset.testid.slice(4)))); }
+for (const tab of ['Engine', 'Goldberg', 'Items', 'Look']) { await q(`tab-${tab}`).click(); await wait(150); kinds.push(...await ev(() => [...document.querySelectorAll('.chipbtn')].map((b) => b.dataset.testid.slice(4)))); }
 for (const type of kinds) {
   await ev((t) => { const m = window.__machineBase; m.newMachine(); m.addAt(t, -1, 3); }, type); await wait(60);
   for (let n = 0; n < 2; n++) {

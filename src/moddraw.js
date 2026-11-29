@@ -2,6 +2,7 @@
 // p is the pen from draw.js; s is the part's state; o carries { home, at, color, t, sim }.
 import { TAU } from './geom.js';
 import { MOD_W, MOD_H, RAIL, DECK_TOP, ramDrop } from './modules.js';
+import { renderedBoiler } from './rendered.js';
 
 const IRON = '#5d6572'; const STEEL = '#8f9bab'; const BRASS = '#d3a03c'; const COPPER = '#c8703f'; const BRICK = '#a4503c'; const CREAM = '#efe6cf'; const DARK = '#33363d';
 const half = MOD_W / 2; const tall = MOD_H / 2;
@@ -96,6 +97,8 @@ export function moduleArt(gearPath) {
     m_boiler(p, s, o) {
       o.home(() => {
         frame(p, s, o);
+        const steam = (bar(s, 'steam') - 1) / 5; const full = bar(s, 'steam') >= s.part.p.max - 0.08;
+        if (s.part.p.art === 'render' && p.look.style === 'workshop' && renderedBoiler(p.ctx, o.t, Math.min(1, s.part.p.heat / 4), steam)) { puffs(p, 0.68, 0.8, o.t, full ? 1 : 0.35, 0.3); return; }
         p.rect(-0.12, 0.06, 1.38, 0.82, p.fill(IRON), 0.36);
         for (const x of [-0.55, -0.12, 0.31]) p.line(x, -0.35, x, 0.47, p.pal.line, p.lw * 0.6);
         p.rect(-0.12, -0.42, 0.8, 0.26, p.fill(BRICK), 0.03);

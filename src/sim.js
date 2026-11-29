@@ -3,6 +3,7 @@
 //   rigid bodies that are loose, pinned on an axle, or sliding on a rail; contacts with friction and bounce;
 //   cogs, shafts and belts as one shared turning train with exact ratios; rods, ropes over pulleys, and springs;
 //   compressed air moving between parts through pipes; and signals travelling along wires.
+import { isAppliance, newState, stepAppliance, steamy, STATE, HEAT_VENT } from './appliances.js';
 import { place, unplace, rad, TAU, clamp, massOf, ropeGeometry } from './geom.js';
 import { collide } from './collide.js';
 import { PARTS, TOOTHED, RECEIVERS, describe } from './parts.js';
@@ -104,7 +105,7 @@ function boxed(sh) {
 // ---------------------------------------------------------------------------------------------------------------
 export function createSim(doc) {
   const world = { ...WORLD_DEFAULTS, ...doc.world };
-  const sim = { world, doc, t: 0, ticks: 0, born: [], ore: [], couplings: [], slips: [], bodies: [], parts: new Map(), links: [], air: [], pipes: [], wires: [], events: [], logged: 0, jammed: new Set(), grabbed: null };
+  const sim = { world, doc, t: 0, ticks: 0, born: [], ore: [], homes: [], couplings: [], slips: [], bodies: [], parts: new Map(), links: [], air: [], pipes: [], wires: [], events: [], logged: 0, jammed: new Set(), grabbed: null };
 
   const addBody = (spec, part, pose) => {
     const b = {
@@ -148,6 +149,7 @@ export function createSim(doc) {
       const node = { id: `${part.id}:${pocket.name}`, part: part.id, name: pocket.name, V: pocket.V, n: pocket.V * (pocket.P ?? ATM), jet: 0 };
       P.air[pocket.name] = node; sim.air.push(node);
     }
+    if (isAppliance(part.type)) { P.h = newState(part.type); P.vented = 0; sim.homes.push(P); }
     if (m.sensor) P.sensor = m.sensor.shapes.map((s) => boxed(s.r != null ? (() => { const [x, y] = place(part.x, part.y, a, s.x, s.y); return { r: s.r, x, y }; })() : { v: s.v.map(([x, y]) => place(part.x, part.y, a, x, y)) }));
   }
   // the floor and the side walls
@@ -155,6 +157,8 @@ export function createSim(doc) {
   const edge = (key, x0, y0, x1, y1) => addBody({ key, dof: 'static', shapes: [{ v: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] }], fric: 0.6, rest: 0.2 }, null, { x: 0, y: 0, a: 0 });
   edge('floor', -W - 4, -2, W + 4, 0);
   if (world.walls) { edge('left', -W - 1, 0, -W, world.height * 2.5); edge('right', W, 0, W + 1, world.height * 2.5); }
+  // under a house the floor boards are a lid: nothing is flung upstairs
+  if (world.ground) edge('lid', -W - 1, world.ground - 0.15, W + 1, world.ground + 0.25);
 
   // ---------- connections ----------
   const portAt = (end) => {
@@ -220,6 +224,7 @@ export function createSim(doc) {
   for (const P of sim.parts.values()) if (isModule(P.part.type)) joints.push({ A: P.bodies[P.def.takeFrom], B: P.bodies.take, ratio: 1, kind: 'gear', rank: 0 });
   for (const P of sim.parts.values()) if (P.part.type === 'm_gearbox') joints.push({ A: P.bodies.shaft, B: P.bodies.out, ratio: Number(P.part.p.ratio) * (P.part.p.reverse ? -1 : 1), kind: 'gear', rank: 0 });
   buildTrains(sim, belts, joints);
+  if (sim.homes.length) { const hot = steamy(sim); for (const P of sim.homes) P.steam = Boolean(P.air.heat) && hot.has(P.air.heat); }
   findMeshes(sim, TOOTHED);
   sim.tied = new Set(sim.links.flatMap((l) => [l.A?.body?.i, l.B?.body?.i]));
 
@@ -496,6 +501,7 @@ function signals(sim, dt) {
     while (w.queue.length && w.queue[0][0] <= sim.t + 1e-9) w.v = w.queue.shift()[1];
   }
   for (const P of sim.parts.values()) settleReceiver(sim, P, dt);
+  for (const P of sim.homes) stepAppliance(sim, P, dt, log);
   cut(sim);
 }
 
@@ -530,7 +536,7 @@ function airStep(sim, h) {
   for (const P of sim.parts.values()) {
     const { type, p } = P.part;
     if (isModule(type)) moduleAir(P, h, flow, sim.t);
-    else if (type === 'compressor') { const n = P.air.a; if (P.active && n.n / n.V < p.max) n.n += p.rate * h; } else if (type === 'valve') { if (P.active) flow(P.air.in_, P.air.out_, 10, h); else flow(P.air.out_, null, 10, h); } else if (type === 'nozzle') flow(P.air.a, null, 0.9, h);
+    else if (type === 'h_micro') { const n = P.air.heat; if (n.n / n.V > ATM) { const had = n.n; flow(n, null, HEAT_VENT, h); P.vented += had - n.n; } } else if (type === 'compressor') { const n = P.air.a; if (P.active && n.n / n.V < p.max) n.n += p.rate * h; } else if (type === 'valve') { if (P.active) flow(P.air.in_, P.air.out_, 10, h); else flow(P.air.out_, null, 10, h); } else if (type === 'nozzle') flow(P.air.a, null, 0.9, h);
     else if (type === 'whistle') flow(P.air.a, null, 0.6, h);
     else if (type === 'piston') { const n = P.air.a; n.V = 0.06 + p.bore * p.bore * 1.6 * P.bodies.main.s; } else if (type === 'bellows') {
       const n = P.air.a; const b = P.bodies.main; n.V = 0.1 + p.width * (b.travel - b.s);
@@ -870,7 +876,7 @@ const timers = (sim) => [...sim.parts.values()].filter((P) => CLOCKED.has(P.part
 function snapshot(sim) {
   const m = []; for (const b of sim.bodies) if ((b.dof !== 'static' || b.spin) && (!loose(b) || b.active)) m.push(b.i, r3(b.x), r3(b.y), r3(b.a), r3(b.spin), b.active ? 1 + Number(b.stamped || 0) : 0, b.frozen ? 1 : 0, r3(b.s || 0));
   const parts = []; for (const P of sim.parts.values()) parts.push((P.active ? 1 : 0) | (P.out ? 2 : 0) | (P.ring > 0 ? 4 : 0) | (P.sound ? 8 : 0) | (P.touching || P.press > 0 ? 16 : 0));
-  return { t: r3(sim.t), m, air: sim.air.map((n) => r3(n.n / n.V)), parts, w: sim.wires.map((w) => (w.v ? 1 : 0)), c: timers(sim).map((P) => r3(P.clock)) };
+  return { t: r3(sim.t), m, air: sim.air.map((n) => r3(n.n / n.V)), parts, w: sim.wires.map((w) => (w.v ? 1 : 0)), c: timers(sim).map((P) => r3(P.clock)), ...(sim.homes.length ? { h: sim.homes.map((P) => STATE[P.part.type].map((k) => r3(P.h[k]))) } : {}) };
 }
 function apply(sim, s) {
   sim.t = s.t;
@@ -883,6 +889,7 @@ function apply(sim, s) {
   let i = 0; for (const P of sim.parts.values()) { const f = s.parts[i++] || 0; P.active = Boolean(f & 1); P.out = Boolean(f & 2); P.ring = f & 4 ? 0.5 : 0; P.sound = Boolean(f & 8); P.touching = Boolean(f & 16); P.press = 0; }
   sim.wires.forEach((w, k) => { w.v = Boolean(s.w[k]); });
   timers(sim).forEach((P, k) => { P.clock = s.c?.[k] ?? 0; });
+  sim.homes.forEach((P, k) => STATE[P.part.type].forEach((key, j) => { P.h[key] = s.h?.[k]?.[j] ?? 0; }));
 }
 
 /** Run a machine for some seconds, one picture per frame. */

@@ -12,6 +12,7 @@ import { decorArt, paintLight } from './cozy.js';
 import { OBJECTS, OBJECT_COLOURS } from './items.js';
 import { itemArt, drawThing, drawItems } from './itemdraw.js';
 import { planSupports } from './supports.js';
+import { houseArt, drawHouseBack, drawHouseFront } from './housedraw.js';
 import { drawSupports } from './supportdraw.js';
 
 export const LOOK_DEFAULTS = Object.freeze({ style: 'workshop', line: 1.6, grid: true, shadow: true, effects: true, pipes: true, wires: true, labels: false, haze: true, mains: 1, network: false, light: 'day', casing: 'clear', support: 'auto', supportStyle: 'mixed', supportLoose: false, paper: null });
@@ -45,7 +46,7 @@ export function camera(world, view, W, H) {
 // ---------------------------------------------------------------------------------------------------------------
 // Little pens, all in world units
 // ---------------------------------------------------------------------------------------------------------------
-function pen(ctx, pal, look, px) {
+export function pen(ctx, pal, look, px) {
   const lw = look.line * px;
   const path = (pts, close = true) => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); if (close) ctx.closePath(); };
   const finish = (fill, line = pal.line, width = lw) => {
@@ -64,7 +65,7 @@ function pen(ctx, pal, look, px) {
   };
 }
 
-function gearPath(ctx, r, teeth, turnBy) {
+export function gearPath(ctx, r, teeth, turnBy) {
   const outer = r + 0.032; const inner = r - 0.036; const step = TAU / teeth;
   ctx.beginPath();
   for (let i = 0; i < teeth; i++) {
@@ -203,11 +204,11 @@ const ART = {
 };
 
 const MODULE_ART = moduleArt(gearPath);
-Object.assign(ART, MODULE_ART, mechArt(gearPath), decorArt(), itemArt());
+Object.assign(ART, MODULE_ART, mechArt(gearPath), decorArt(), itemArt(), houseArt());
 for (const type of Object.keys(OBJECTS)) ART[type] = (p, s, { at, color }) => { const b = s.bodies.main; at(b, () => drawThing(p, b.shapes, type, color)); };
 
 // within one depth layer, back to front
-const LAYER = { ...Object.fromEntries(Object.keys(OBJECTS).map((k) => [k, 10])), emitter: 9.5, throttle: 5, wire: 8.5, saw: 8.2, chopper: 8.2, guillotine: 8.3, window: -1, shelf: -0.5, rug: -0.2, ...Object.fromEntries(Object.keys(MODULE_ART).map((k) => [k, 0.5])), waterwheel: 3, windmill: 3, escapement: 3, rack: 3.5, geneva: 4, worm: 4, ratchet: 4, clutch: 4, handcrank: 4, clockwork: 4, battery: 5, switch: 5, bulbs: 8.5, plant: 8, lantern: 8, kettle: 8, cat: 8.8, tinkerer: 8.8, label: 0, sensor: 1, conveyor: 2, funnel: 2, bellows: 2, slider: 3, cog: 4, pulley: 4, crank: 4, motor: 4, compressor: 5, tank: 5, valve: 5, gauge: 5, whistle: 5, nozzle: 5, timer: 5, lamp: 5, bell: 5, button: 5, pad: 5, cam: 6, paddle: 6, piston: 6, plank: 7, block: 7, peg: 7, gate: 7, hammer: 8, lever: 8, feeder: 9, box: 10, domino: 10, weight: 10, ball: 11 };
+const LAYER = { h_light: 0.6, h_micro: 0.6, ...Object.fromEntries(Object.keys(OBJECTS).map((k) => [k, 10])), emitter: 9.5, throttle: 5, wire: 8.5, saw: 8.2, chopper: 8.2, guillotine: 8.3, window: -1, shelf: -0.5, rug: -0.2, ...Object.fromEntries(Object.keys(MODULE_ART).map((k) => [k, 0.5])), waterwheel: 3, windmill: 3, escapement: 3, rack: 3.5, geneva: 4, worm: 4, ratchet: 4, clutch: 4, handcrank: 4, clockwork: 4, battery: 5, switch: 5, bulbs: 8.5, plant: 8, lantern: 8, kettle: 8, cat: 8.8, tinkerer: 8.8, label: 0, sensor: 1, conveyor: 2, funnel: 2, bellows: 2, slider: 3, cog: 4, pulley: 4, crank: 4, motor: 4, compressor: 5, tank: 5, valve: 5, gauge: 5, whistle: 5, nozzle: 5, timer: 5, lamp: 5, bell: 5, button: 5, pad: 5, cam: 6, paddle: 6, piston: 6, plank: 7, block: 7, peg: 7, gate: 7, hammer: 8, lever: 8, feeder: 9, box: 10, domino: 10, weight: 10, ball: 11 };
 
 function partState(sim, part) { const P = sim.parts.get(part.id); return P ? { part, def: P.def, bodies: P.bodies, active: P.active, out: P.out, ring: P.ring, sound: P.sound, touching: P.touching || P.press > 0, clock: P.clock, P } : null; }
 export const colorOf = (part) => part.color || BASE[part.p.material] || OBJECT_COLOURS[OBJECTS[part.type] ? part.type : ''] || BASE[PART_COLOR[part.type]] || BASE.steel;
@@ -274,7 +275,7 @@ export function paintBelt(p, loop, look, travel, way = 1) {
 }
 
 /** Parts whose drawing has no rim of the right size where a belt would sit: they get a drive pulley of their own. */
-const needsPulley = (type) => isModule(type) || ['cam', 'paddle', 'worm', 'waterwheel', 'windmill'].includes(type);
+const needsPulley = (type) => isModule(type) || ['h_micro', 'cam', 'paddle', 'worm', 'waterwheel', 'windmill'].includes(type);
 /** A drive pulley on its bearing, turning with the shaft under it, so that a belt is seen to be driving something. */
 function drivePulley(p, sim, body) {
   const c = p.ctx; const r = body.radius; const part = body.part;
@@ -486,6 +487,8 @@ export function drawMachine(ctx, sim, opts, W, H) {
     p.line(-halfW - 30, 0, halfW + 30, 0, pal.line, p.lw * 1.4);
     if (sim.world.walls) for (const x of [-halfW, halfW]) p.line(x, 0, x, sim.world.height, pal.line, p.lw * 1.4);
   }
+  const house = sim.world.ground && !opts.transparent;
+  if (house) drawHouseBack(p, sim);
   const parts = sim.doc.parts.slice().sort((a, b) => layerOf(a) - layerOf(b) || (LAYER[a.type] ?? 5) - (LAYER[b.type] ?? 5));
   const drawPart = (part, shadow) => {
     const s = partState(sim, part); if (!s) return;
@@ -505,7 +508,7 @@ export function drawMachine(ctx, sim, opts, W, H) {
   for (const layer of [0, 1, 2]) {
     const here = parts.filter((q) => layerOf(q) === layer);
     // what lies further back is veiled with the paper, so that it reads as further away
-    if (layer > 0 && look.haze && !opts.transparent && parts.some((q) => layerOf(q) === layer - 1)) { ctx.save(); ctx.globalAlpha = layer === 1 ? 0.38 : 0.08; ctx.fillStyle = pal.paper; ctx.fillRect(-halfW, 0.02, 2 * halfW, Math.max(sim.world.height, 30)); ctx.restore(); }
+    if (layer > 0 && look.haze && !opts.transparent && parts.some((q) => layerOf(q) === layer - 1)) { ctx.save(); ctx.globalAlpha = layer === 1 ? 0.38 : 0.08; ctx.fillStyle = pal.paper; ctx.fillRect(-halfW, 0.02, 2 * halfW, sim.world.ground ? sim.world.ground - 0.2 : Math.max(sim.world.height, 30)); ctx.restore(); }
     if (shadows) {
       const d = layer === 2 ? 1.6 : 1;
       ctx.save(); ctx.translate(0.07 * d, -0.08 * d);
@@ -535,8 +538,9 @@ export function drawMachine(ctx, sim, opts, W, H) {
   }
   if (look.wires) drawWires(p, sim);
   if (look.effects) drawEffects(p, sim);
+  if (house) drawHouseFront(p, sim);
   drawInk(p, sim, null);
-  if (!opts.transparent) paintLight(ctx, sim, look.light, [-halfW - 30, -30, 2 * halfW + 60, sim.world.height + 60]);
+  if (!opts.transparent && !sim.world.ground) paintLight(ctx, sim, look.light, [-halfW - 30, -30, 2 * halfW + 60, sim.world.height + 60]);
   if (look.network && !opts.transparent) drawNetwork(p, sim);
   if (look.labels) for (const part of parts) if (part.type !== 'label') p.text(describe(part) && (isModule(part.type) ? part.type.slice(2) : part.type), part.x, part.y - (isModule(part.type) ? 0.5 : 0.45), 0.17, pal.paper === '#ffffff' ? '#555' : pal.line, 600);
   ctx.restore();

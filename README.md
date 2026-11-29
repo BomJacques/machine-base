@@ -10,16 +10,37 @@ Machine Base is a fork of Vehicle Base. It keeps the screen layout, menus, undo,
 
 Open `MachineBase.html` in a browser (Safari, Chrome, Edge). It starts in the **Tinkerer’s workshop** in evening light: press **Run**.
 
-## Four places to build from
+## The house (first slice: the kitchen)
+
+Open the **House** tab and press **Enter the house**. The house stands above ground; you build the machines that work it underneath, then press **Run**. Professor Quill asks for things and Dennis the orb explains, in a text box you tap through.
+
+| Job | What it needs |
+|---|---|
+| **Light the kitchen** | Electricity from a turning dynamo (boiler, steam engine, dynamo), wired to the LIGHT socket. Switches and batteries pass it on but cannot make it. |
+| **Cook the frozen dinner** | A turning wheel belted to the microwave’s drive, and steam piped to its heat inlet. |
+
+There are no rules about how, only that it connects and really works. **More is more:**
+
+| Too much of | What happens |
+|---|---|
+| Dynamos wired to the light (three) | The bulb pops |
+| Turning speed (over 90 rpm) | The plate leaves |
+| Steam (two boilers’ pipes) | Charcoal |
+| Steam (three) | The microwave goes bang |
+
+**Ask Dennis** says what is missing; **Dennis shows one way** builds a working answer. The house and your workshop machine are saved apart. Machines in the air get scaffolding, wall brackets or hangers; mix them from the Part tab.
+
+## Where to build from
 
 | Tab | What it is |
 |---|---|
 | **Engine** | A machine that keeps running: modules that bolt together, mechanisms, wind and water, electricity, loose cogs and pneumatics. |
 | **Goldberg** | The chain-reaction builder: ramps, balls, dominoes, switches and their connections. |
 | **Items** | Emitters and the throttle lever, cutting machines, and things to drop: crates, stones, axes, logs, barrels and more. |
-| **Cozy** | Time of day, sound and volume, and company: a cat, a tinkerer, plants, windows, a kettle, shelves, rugs and lanterns. |
 
 All build on the same stage, so pieces from any of them can be mixed.
+
+The **Look** tab holds the cozy side as well as the styles: time of day, company (a cat, a tinkerer, plants, windows, a kettle, shelves, rugs and lanterns), and sound with its volume.
 
 ## Engine modules
 
@@ -162,6 +183,8 @@ npm run package
 | `cozy.js`, `sound.js` | Decor and the light of the day; workshop sounds |
 | `items.js`, `itemdraw.js` | Things, slicing, cutters and the throttle |
 | `supports.js`, `supportdraw.js` | Scaffolding, wall brackets and hangers |
+| `house.js`, `appliances.js`, `housedraw.js`, `houseui.js` | The house game: story and saving, what reaches the appliances, how it looks, its screen |
+| `rendered.js`, `renderart.js` | The Blender boiler trial |
 | `route.js`, `belt.js`, `network.js` | The shape of connections and their pins; belt styles; auto connect |
 | `collide.js`, `geom.js` | Where shapes overlap, and the small geometry |
 | `doc.js` | The machine as drawn: adding, connecting, snapping, cleaning opened files |

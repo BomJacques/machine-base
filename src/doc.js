@@ -265,6 +265,8 @@ export function cleanDoc(raw) {
   const doc = newDoc(typeof raw.name === 'string' ? raw.name.slice(0, 80) : 'My machine');
   const w = raw.world || {};
   doc.world = { wind: num(w.wind, 1, 0, 3), width: num(w.width, 14, 6, 40), height: num(w.height, 8, 4, 24), gravity: num(w.gravity, 12, 0, 40), air: num(w.air, 0.05, 0, 3), walls: w.walls !== false, grip: num(w.grip, 1, 0, 2), bounce: num(w.bounce, 1, 0, 1.2) };
+  // a house has a ground floor part way up, with the machinery under it
+  if (Number.isFinite(w.ground)) doc.world.ground = num(w.ground, 8.4, 3, doc.world.height - 3);
   const ids = new Set(); let top = 0;
   for (const q of Array.isArray(raw.parts) ? raw.parts.slice(0, MAX_PARTS) : []) {
     if (!q || !PARTS[q.type] || typeof q.id !== 'string' || ids.has(q.id)) continue;

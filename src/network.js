@@ -1,6 +1,7 @@
 // Auto connect: treats the machine as a network of nodes and joins the ones that are not yet joined,
 // by the shortest connections within reach. Belts carry drive, pipes carry steam and air, wires carry signals.
 // Connections it makes are marked auto. It never makes a loop of belts, so it cannot jam anything by itself.
+import { isAppliance } from './appliances.js';
 import { createSim } from './sim.js';
 import { portsOf, partById, addLink } from './doc.js';
 import { isModule } from './modules.js';
@@ -19,7 +20,7 @@ function groups() {
 /** Every port of the given kind, with where it is. */
 function portsWhere(doc, sim, wanted) {
   const out = [];
-  for (const part of doc.parts) for (const def of portsOf(part)) { if (!wanted(part, def)) continue; const at = sim.portWorld({ part: part.id, port: def.name }); if (at) out.push({ part, def, end: { part: part.id, port: def.name }, at }); }
+  for (const part of doc.parts) for (const def of portsOf(part)) { if (isAppliance(part.type) || !wanted(part, def)) continue; const at = sim.portWorld({ part: part.id, port: def.name }); if (at) out.push({ part, def, end: { part: part.id, port: def.name }, at }); }
   return out;
 }
 const span = (a, b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]);

@@ -15,11 +15,39 @@ The aim: machinery that just runs. Connect modular equipment for different funct
 - **Belt styles and sizes:** five styles, six kinds of marks, width, spacing, two colours, seven ready-made belts, and a usual look for new ones.
 - Fixed: belts onto modules sit on a visible drive pulley, and pipes have fittings on both sides of a module.
 - **New components:** classic mechanisms, natural power, workshop modules and electricity.
-- **Cozy:** day, evening, night and a passing day with glowing lights; gentle workshop sounds; a cat, a tinkerer and decor.
+- **Cozy:** day, evening, night and a passing day with glowing lights; gentle workshop sounds; a cat, a tinkerer and decor. (Its tab was later folded into **Look**.)
 - **Drive wheels** on modules can be moved, sized and tucked behind; **see-through casings** so that machines can be stacked.
 - **Items tab:** things heap up and stay; emitters for any thing; throttle lever; four cutters and a Chopper module that slice for real.
 - **Automatic supports:** scaffolding, wall brackets and hangers that fit themselves to the machines.
 - **Art parts list** (ART-PARTS.md).
+- **Blender trial:** the boiler, switchable beside the line art; sheets of whole parts and of separate pieces.
+
+## The house game
+
+Over-engineered machines under the ground work the household things above. One growing house; requests, puzzles and free play; mishaps are the fun; no engineering rules beyond logical connections; more is more.
+
+- Done: the kitchen (light, then microwave), Professor Quill and Dennis the orb, four kinds of mishap, richer scaffolding.
+- Next: more rooms (bathroom, parlour), water pipes so that pumps feed something, puzzle jobs with limited parts, bigger and scrollable cellars, resting rooms you are not looking at.
+
+## Future phase: detail on the units
+
+- More detail and wires: greeble-like graphics on each unit (pipes, cables, valves, plates, gauges and fittings).
+
+## Future phase: the growing house
+
+Asked for on 29 November 2026.
+
+- The house keeps being moved up to make room for all the machines below it, still standing on the automatic scaffolding.
+- The owner or the house keeps acquiring new items, and each needs a new route of power.
+- So a house can end up a skyscraper, or an efficient builder can keep it a reasonable height.
+- Building is a side-scrolling system in the manner of Townscaper: add horizontally or vertically.
+
+Suggested groundwork (not yet agreed):
+
+- Rooms and machine bays as blocks that snap on, sideways or on top, with a ground line that moves.
+- A world that scrolls and grows past today's limit of 40 x 24, beyond 250 parts, with areas out of sight resting.
+- Scaffolding that carries the house itself and rebuilds as it rises.
+- A height measure, so that an efficient house is something to be pleased about.
 
 ## Next phase
 

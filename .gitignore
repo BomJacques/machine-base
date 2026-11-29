@@ -4,3 +4,9 @@ tmp/
 *.log
 # earlier builds kept on this computer for comparison
 MachineBase-v*.html
+
+# generated pictures and the Blender scene file (it records folders on this computer); the scripts make them again
+art/*.png
+art/machinebase-*.json
+art/blender/*.blend
+art/blender/*.blend1

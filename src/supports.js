@@ -97,13 +97,14 @@ export function planSupports(parts, world, look) {
     return (isModule(q.type) || look.supportLoose) && chosen !== 'off' ? { mode: chosen, own: false } : null;
   };
   if (!parts.some(asked)) return [];
-  const key = `${chosen}|${look.supportStyle}|${look.supportLoose}|${world.width}|${world.height}|${world.walls}|${parts.map((q) => `${q.id}:${q.layer}:${q.support}:${keyOf(q)}`).join(';')}`;
+  const key = `${chosen}|${look.supportStyle}|${look.supportLoose}|${world.width}|${world.height}|${world.ground}|${world.walls}|${parts.map((q) => `${q.id}:${q.layer}:${q.support}:${keyOf(q)}`).join(';')}`;
   if (key !== kept.key) { kept.plan = build(parts.filter((q) => !loose(q.type)), world, look, asked); kept.key = key; }
   return kept.plan;
 }
 
 function build(parts, world, look, asked) {
-  const W = world.width / 2; const H = world.height; const walls = world.walls !== false;
+  // under a house, the roof of the workings is the underside of the floor
+  const W = world.width / 2; const H = world.ground ? world.ground - 0.15 : world.height; const walls = world.walls !== false;
   const units = parts.map((part) => { const g = geometry(part); return { part, layer: layerOf(part), g, x0: g.x0, x1: g.x1, y0: g.y0, y1: g.y1, firm: isModule(part.type) || FIRM.has(part.type), solid: !NOT_IN_THE_WAY.has(part.type) }; });
   // what it is held by: the stand or the pivot of a part that has one, otherwise all of its underside
   for (const u of units) u.base = u.g.seat ? { x0: u.g.seat.x0, x1: u.g.seat.x1, y0: u.g.seat.y } : { x0: u.x0, x1: u.x1, y0: u.y0 };
@@ -190,7 +191,7 @@ function build(parts, world, look, asked) {
       const bays = [];
       for (let i = 0; i + 1 < legs.length; i++) {
         const a = legs[i]; const b = legs[i + 1]; const low = Math.max(a.foot, b.foot); const h = Math.min(a.top, b.top) - low; if (h < 0.35) continue;
-        const n = Math.max(1, Math.round(h / 0.95));
+        const n = Math.max(1, Math.round(h / 0.75));
         for (let k = 0; k < n; k++) { const from = low + (h * k) / n; const to = low + (h * (k + 1)) / n; if (!blocked(a.x + 0.08, b.x - 0.08, from + 0.04, to - 0.04)) bays.push({ from: a.x, to: b.x, low: from, high: to, brace: ['x', 'k', 'zig', 'ladder'][Math.floor(seeded(name, i * 31 + k + 2) * 4) % 4] }); }
       }
       const beam = !tilted && !list.some((u) => u.g.seat) ? { x0: Math.min(x0, legs[0].x), x1: Math.max(x1, legs.at(-1).x), y: y0 } : null;
@@ -200,7 +201,10 @@ function build(parts, world, look, asked) {
       if (tall > 2.2 && right - left > 0.3) for (let y = y0 - 1.9; y > floor + 0.4; y -= 1.9) { if (blocked(left - 0.05, right + 0.05, y - 0.05, y + 0.04)) continue; platforms.push({ y, x0: left - 0.05, x1: right + 0.05, rail: right - left > 0.7 && !blocked(left - 0.05, right + 0.05, y + 0.05, y + 0.36) }); }
       let ladder = null;
       if (platforms.length) { const x = left + 0.22 + seed * 0.2; const high = platforms[0].y + 0.3; const low = groundAt(x, platforms[0].y); if (x < right - 0.1 && !blocked(x - 0.1, x + 0.1, low + 0.03, high)) ladder = { x, low, high }; }
-      return { ...base, mode: 'scaffold', legs, bays, beam, packs, platforms, ladder, thick: clamp(0.06 + 0.012 * load + 0.008 * tall, 0.07, 0.17) };
+      // knee braces tuck in under the beam where there is room
+      const knees = [];
+      if (beam) for (const l of legs) if (l.top - l.foot > 0.5) for (const d of [-1, 1]) { const x = l.x + d * 0.34; if (x >= beam.x0 && x <= beam.x1 && inRoom(x) === x && !blocked(Math.min(l.x, x) + 0.02, Math.max(l.x, x) - 0.02, l.top - 0.36, l.top - 0.03)) knees.push([[l.x, l.top - 0.36], [x, l.top - 0.05]]); }
+      return { ...base, mode: 'scaffold', legs, bays, beam, packs, platforms, ladder, knees, thick: clamp(0.06 + 0.012 * load + 0.008 * tall, 0.07, 0.17) };
     };
 
     const wall = () => {
@@ -221,7 +225,10 @@ function build(parts, world, look, asked) {
           if (reach > 2.2) struts.push([[edge, y0 - drop * 0.55], [edge - side * reach * 0.38, y0]]);
           const far = edge - side * reach * 0.92; const high = Math.min(H - 0.1, y1 + 0.7);
           const tie = reach > 2.5 && high > y1 + 0.2 && !blocked(Math.min(edge, far), Math.max(edge, far), y1 + 0.02, high) ? [[edge, high], [far, y1]] : null;
-          return { ...base, mode: 'wall', side, beam: { from: edge, to: end, y: y0 }, struts, tie, anchors: [{ x: edge, y: y0 - drop / 2, h: drop + 0.3 }, ...(tie ? [{ x: edge, y: high, h: 0.34 }] : [])], thick };
+          // lattice filling the triangle between the wall, the beam and the long strut
+          const lattice = []; const reachTo = edge - side * reach * 0.72; const cells = Math.max(2, Math.round((reach * 0.72) / 0.32));
+          for (let i = 1; i < cells; i++) { const x = edge + ((reachTo - edge) * i) / cells; const y = y0 - drop + (drop * i) / cells; const before = edge + ((reachTo - edge) * (i - 1)) / cells; lattice.push([[x, y0], [x, y]], [[before, y0], [x, y]]); }
+          return { ...base, mode: 'wall', side, lattice, beam: { from: edge, to: end, y: y0 }, struts, tie, anchors: [{ x: edge, y: y0 - drop / 2, h: drop + 0.3 }, ...(tie ? [{ x: edge, y: high, h: 0.34 }] : [])], thick };
         }
       }
       // the back wall is behind everything, so only the room underneath matters
@@ -252,7 +259,11 @@ function build(parts, world, look, asked) {
         }
       }
       if (!hangers.length || !covers(hangers.map((h) => h.x), { x0, x1 })) return null;
-      return { ...base, mode: 'hung', hangers, straps, beam: roofed ? { y: roof, x0: inRoom(Math.min(x0, ...hangers.map((h) => h.x)) - 0.12), x1: inRoom(Math.max(x1, ...hangers.map((h) => h.x)) + 0.12) } : null, kind: seeded(name, 3) < 0.55 ? 'chain' : 'rod', thick };
+      // crossed wires brace neighbouring hangers against swinging
+      const ties = [];
+      hangers.sort((a, b) => a.x - b.x);
+      for (let i = 0; i + 1 < hangers.length; i++) { const a = hangers[i]; const b = hangers[i + 1]; const low = Math.max(a.from, b.from) + 0.08; const high = Math.min(a.to, b.to) - 0.04; if (high - low > 0.5 && b.x - a.x > 0.3 && !blocked(a.x + 0.05, b.x - 0.05, low, high)) ties.push({ a: a.x, b: b.x, low, high }); }
+      return { ...base, mode: 'hung', hangers, ties, straps, beam: roofed ? { y: roof, x0: inRoom(Math.min(x0, ...hangers.map((h) => h.x)) - 0.12), x1: inRoom(Math.max(x1, ...hangers.map((h) => h.x)) + 0.12) } : null, kind: seeded(name, 3) < 0.55 ? 'chain' : 'rod', thick };
     };
 
     // the kind asked for if it can be built clear of everything, otherwise the nearest thing that can

@@ -49,7 +49,7 @@ function withDrive(made, p) {
 const unit = (label, group, hint, props, make) => ({ label, group, hint, module: true, props: [...props, ...MAINS, ...DRIVE_PROPS, CASING], make: (p) => withDrive(make(p), p) });
 
 export const MODULES = {
-  m_boiler: unit('Boiler', 'mpower', 'Burns away and fills the steam main. Feed it ore through a furnace for more.', [num('heat', 'Fire', 2.5, 0.2, 8), num('max', 'Safety valve', 4, 1.5, 6, 0.1, 'bar')], () => chassis()),
+  m_boiler: unit('Boiler', 'mpower', 'Burns away and fills the steam main. Feed it ore through a furnace for more.', [num('heat', 'Fire', 2.5, 0.2, 8), num('max', 'Safety valve', 4, 1.5, 6, 0.1, 'bar'), pick('art', 'Drawn as', 'drawn', [['drawn', 'Line art'], ['render', 'Blender trial']], 'The Blender version shows in the Workshop style only.')], () => chassis()),
   m_engine: unit('Steam engine', 'mpower', 'Turns the shaft with steam: a cylinder, a rod and a crank.', [num('power', 'Strength', 50, 5, 100, 1), num('speed', 'Top speed', 36, 6, 120, 1, 'rpm'), WHEN], () => chassis({ density: 8, switched: true })),
   m_motor: unit('Electric motor', 'mpower', 'Turns the shaft without steam. Below zero runs the engine backwards.', [num('speed', 'Speed', 30, -120, 120, 1, 'rpm'), num('power', 'Strength', 50, 1, 100, 1), WHEN], () => chassis({ switched: true })),
   m_furnace: unit('Furnace', 'mpower', 'Swallows ore from its belt and turns it into extra steam.', [num('value', 'Steam per lump', 1, 0.1, 4)], () => chassis({ extra: [deck()] })),

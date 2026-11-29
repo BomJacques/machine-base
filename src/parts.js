@@ -4,6 +4,7 @@
 //   ports:  [{ name, kind: 'wheel' | 'point' | 'air' | 'out' | 'in', body, x, y, label }]  (x, y in that body's frame)
 //   air:    [{ name, V }]  pockets of compressed air
 //   sensor: { shapes }    a region that notices things touching it
+import { APPLIANCES } from './appliances.js';
 import { circle, box, poly, convexHull, TAU, rad } from './geom.js';
 import { MODULES } from './modules.js';
 import { MECHANISMS } from './mechanisms.js';
@@ -280,7 +281,7 @@ export const PARTS = {
   },
 };
 
-Object.assign(PARTS, MODULES, MECHANISMS, DECOR, OBJECTS, CUTTERS);
+Object.assign(PARTS, MODULES, MECHANISMS, DECOR, OBJECTS, CUTTERS, APPLIANCES);
 
 /** What an emitter can be set to make from its list. */
 export const EMITTABLE = ['ball', 'box', 'domino', 'weight', ...Object.keys(OBJECTS)];

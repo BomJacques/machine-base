@@ -3,6 +3,10 @@
 import { PARTS, GROUPS, EXTRA_GROUPS, DECOR_GROUPS, ITEM_GROUPS, EMITTABLE, MODULE, templateOf, describe, cleanProps } from './parts.js';
 import { leverKnob, leverLevel } from './items.js';
 import { SUPPORT_MODES, SUPPORT_CHOICES, SUPPORT_STYLES, supportable } from './supports.js';
+import { loadRenders } from './rendered.js';
+import { createHouse, keepUnder, houseView } from './houseui.js';
+import { isHouse } from './house.js';
+import { isAppliance } from './appliances.js';
 import { LIGHTS } from './cozy.js';
 import { createSound, soundOf } from './sound.js';
 import { isModule, couplings, DRIVE_PROPS, CASINGS } from './modules.js';
@@ -22,7 +26,7 @@ import { icon } from './icons.js';
 
 const SESSION_KEY = 'machinebase.session';
 const LAYOUT_KEY = 'machinebase.layout';
-const TABS = ['Engine', 'Goldberg', 'Items', 'Cozy', 'Part', 'Links', 'Run', 'Look', 'Draw', 'Export'];
+const TABS = ['Engine', 'Goldberg', 'Items', 'House', 'Part', 'Links', 'Run', 'Look', 'Draw', 'Export'];
 const LAYERS = [['0', 'Back'], ['1', 'Middle'], ['2', 'Front']];
 const SPEEDS = [0.25, 0.5, 1, 2];
 const INKS = ['#1c1c20', '#ffffff', '#cf4a3c', '#e7a91f', '#3f8f83', '#2b67e8'];
@@ -124,6 +128,7 @@ function redo() { const s = hist.redo(); if (s != null) { applySnapshot(s); setM
 function session() { return { layer: S.layer, doc: S.doc, look: S.look, view: S.view, snap: S.snap, fps: S.fps, length: S.length, rate: S.rate, x: S.x, sound: S.sound, volume: S.volume }; }
 function writeSession() {
   clearTimeout(saveTimer); saveTimer = 0;
+  house.stash();
   try {
     const take = plainTake(S.take); let text = JSON.stringify({ ...session(), take });
     if (text.length > 2_500_000) text = JSON.stringify(session()); // a long take is too big to keep in the browser: save it to a file
@@ -165,7 +170,7 @@ function adopt(raw) {
 function change(fn, { panel = true } = {}) {
   if (S.mode !== 'edit') toEdit({ quiet: true });
   fn();
-  rejoin(); rebuild(); remember(!panel); save();
+  keepUnder(S.doc); rejoin(); rebuild(); remember(!panel); save();
   if (panel) renderPanel();
   render();
 }
@@ -238,7 +243,7 @@ function setFrame(i) {
 /** One frame on: of the run, writing it down if recording. */
 function tickLive() {
   S.sim.step(1 / S.fps); S.frame += 1;
-  playSounds(S.sim);
+  playSounds(S.sim); house.listen(S.sim);
   if (S.recording) {
     recordFrame(S.take, S.sim); addCell(S.take.frames.length - 1);
     if (S.take.frames.length >= Math.round(S.length * S.fps)) { const n = S.take.frames.length; endRecording(); showTake(n - 1); setMessage(`Take recorded: ${n} frames (${S.length} s). Press Play to watch it, or Reset to go back to the drawing.`); renderPanel(); }
@@ -304,7 +309,7 @@ function paint() {
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2b67e8';
   paintSelection(ctx, c, sim, accent);
   if (S.tool === 'connect' && edit) paintPorts(ctx, c, sim, accent);
-  paintChip();
+  paintChip(); house.meters();
   const tc = document.getElementById('tc');
   if (tc) tc.textContent = edit ? 'Drawing' : S.mode === 'live' ? `${S.recording ? 'Recording' : 'Running'} ${sim.t.toFixed(1)} s` : `Take ${S.frame + 1}/${S.take.frames.length}  ${(S.frame / S.take.fps).toFixed(2)} s`;
   const fn = document.getElementById('frameNum'); if (fn && document.activeElement !== fn) fn.value = S.mode === 'edit' ? 1 : S.frame + 1;
@@ -583,7 +588,7 @@ function addAtCentre(type) {
   [x, y] = freeSpot(Math.round(x * 4) / 4, Math.round(y * 4) / 4);
   return addAt(type, x, y);
 }
-function copySelection() { const p = selectedPart(); if (!p) { setMessage('Select a part to copy it.'); return; } clip = copyParts(S.doc, [p.id]); setMessage('Copied.'); }
+function copySelection() { const p = selectedPart(); if (p && isAppliance(p.type)) { setMessage('The house has only the one.'); return; } if (!p) { setMessage('Select a part to copy it.'); return; } clip = copyParts(S.doc, [p.id]); setMessage('Copied.'); }
 function pasteClipboard() {
   if (!clip) return; let made;
   change(() => {
@@ -599,10 +604,11 @@ function moveLayer(by) {
   const layer = clamp((q.layer ?? 1) + by, 0, 2); if (layer === q.layer) { setMessage(by > 0 ? 'Already at the front.' : 'Already at the back.'); return; }
   change(() => { q.layer = layer; }); setMessage(`Moved to the ${LAYERS[layer][1].toLowerCase()} layer.`);
 }
-function duplicateSelection() { const p = selectedPart(); if (!p) { setMessage('Select a part to duplicate it.'); return; } clip = copyParts(S.doc, [p.id]); pasteClipboard(); }
+function duplicateSelection() { const p = selectedPart(); if (p && isAppliance(p.type)) { setMessage('The house has only the one.'); return; } if (!p) { setMessage('Select a part to duplicate it.'); return; } clip = copyParts(S.doc, [p.id]); pasteClipboard(); }
 function deleteSelection() {
   if (!S.sel) return;
   const { kind, id } = S.sel;
+  if (kind === 'part' && isAppliance(partById(S.doc, id)?.type || '')) { setMessage('That belongs to the house. Disconnect it instead.'); return; }
   if (kind === 'part' && partById(S.doc, id)?.locked) { setMessage('That part is locked. Unlock it first.'); return; }
   change(() => {
     if (kind === 'part') removeParts(S.doc, [id]); else { const l = S.doc.links.find((q) => q.id === id); if (l?.auto) S.doc.blocked.push(pairKey(l)); S.doc.links = S.doc.links.filter((q) => q.id !== id); }
@@ -612,13 +618,13 @@ function deleteSelection() {
 }
 function loadExample(id) {
   const e = exampleById(id); if (!e) return;
-  dropTake();
+  house.stash(); dropTake();
   change(() => { S.doc = e.make(); S.sel = null; S.pending = null; S.view = { x: 0, y: undefined, zoom: 1 }; });
-  buildStrip(); refreshMachinePill();
+  buildStrip(); refreshMachinePill(); house.settle();
   setMessage(`${e.name}: ${e.about} Press Run.`);
 }
 const dropTake = () => { toEdit({ quiet: true }); S.take = null; S.viewer = null; };
-function newMachine() { dropTake(); change(() => { S.doc = newDoc(); S.sel = null; S.pending = null; S.view = { x: 0, y: undefined, zoom: 1 }; }); buildStrip(); refreshMachinePill(); setMessage('A clean workshop. Add parts from the Add tab. Undo brings the last machine back.'); }
+function newMachine() { house.stash(); dropTake(); change(() => { S.doc = newDoc(); S.sel = null; S.pending = null; S.view = { x: 0, y: undefined, zoom: 1 }; }); buildStrip(); refreshMachinePill(); setMessage('A clean workshop. Add parts from the Add tab. Undo brings the last machine back.'); }
 function refreshMachinePill() { const sel = document.getElementById('machine'); if (!sel) return; const e = EXAMPLES.find((x) => x.name === S.doc.name); sel.value = e ? e.id : 'mine'; sel.querySelector('option[value="mine"]').textContent = e ? 'My machine' : S.doc.name; }
 
 // ---------- stage gestures ----------
@@ -629,7 +635,7 @@ function zoomAt(factor, sx, sy) {
   S.view = { zoom, x: wx - (sx - s.w / 2) / next.k, y: wy + (sy - next.mid) / next.k };
   render(); save();
 }
-function fit() { S.view = { x: 0, y: undefined, zoom: 1 }; render(); save(); }
+function fit() { S.view = isHouse(S.doc) ? houseView() : { x: 0, y: undefined, zoom: 1 }; render(); save(); }
 function panBy(dx, dy) { const c = cam(); S.view = { zoom: S.view.zoom, x: c.cx - dx / c.k, y: c.cy + dy / c.k }; render(); }
 function eraseAt(sx, sy) {
   const c = cam(); const sim = S.sim; const before = S.doc.ink.length;
@@ -746,6 +752,7 @@ function gestures() {
     else if (g.type === 'move') {
       const s = snapPart(S.doc, g.part, wx + g.off[0], wy + g.off[1], { ...S.snap, reach: g.coarse ? 0.2 : 0.14 });
       g.part.x = Math.round(clamp(s.x, -30, 30) * 1000) / 1000; g.part.y = Math.round(clamp(s.y, -2, 30) * 1000) / 1000;
+      keepUnder(S.doc);
       if (s.note) setMessage(s.note === 'mesh' ? 'Meshed.' : 'On the same shaft.');
       rejoin(); S.sim = createSim(S.doc); render();
     } else if (g.type === 'turn') {
@@ -913,13 +920,6 @@ function engineSections() {
 function goldbergSections() {
   return [examplesSection('Goldberg'), section('Join them up', connectChips('gb-link'), h('div', { class: 'btnrow' }, btn(S.tool === 'connect' ? 'Done connecting' : 'Start connecting', 'gb-connect', () => setTool(S.tool === 'connect' ? 'select' : 'connect'), { class: `btn${S.tool === 'connect' ? '' : ' primary'}` })), hint('Cogs, levers and pneumatics from the Engine tab work here too.')), ...palettes(EXTRA_GROUPS), partListSection()];
 }
-function cozySections() {
-  return [
-    section('Light', h('div', { class: 'chips', role: 'group', 'aria-label': 'Time of day' }, LIGHTS.map(([k, l]) => h('button', { type: 'button', class: 'pchip', testid: `light-${k}`, 'aria-pressed': String(S.look.light === k), onClick: () => { S.look.light = k; remember(); save(); renderPanel(); render(); } }, l))), hint('Lamps, lights, lanterns, the furnace and the fire glow as it gets dark. A passing day takes a few minutes while the machine runs.')),
-    section('Sound', boolRow({ label: 'Sound', id: 'cozy-sound', value: S.sound, set: setSound }), numRow({ label: 'Volume', id: 'volume', value: S.volume, min: 0, max: 1, step: 0.05, def: 0.6, set: (v) => { S.volume = v; if (audio.ready) audio.setLevel(v); save(); }, done: () => renderPanel() })),
-    ...palettes(DECOR_GROUPS), partListSection(),
-  ];
-}
 function itemsSections() {
   const count = S.mode === 'live' ? S.sim.bodies.filter((b) => b.dof === 'free' && b.active).length : null;
   return [
@@ -977,6 +977,7 @@ function linkRow(l) {
 }
 function partSections() {
   const q = selectedPart();
+  if (q && isAppliance(q.type)) return [section(PARTS[q.type].label, hint(PARTS[q.type].hint, 'appliance-hint'))];
   if (!q) {
     return [section('No part selected', hint('Tap a part on the stage to set it up. Drag it to move it, the round handle to turn it and the square one to size it.'), h('div', { class: 'btnrow' }, btn('Add parts', 'goto-add', () => { S.tab = 'Engine'; renderPanel(); })))];
   }
@@ -1084,6 +1085,9 @@ function lookSections() {
       numRow({ label: 'Line weight', id: 'look-line', value: S.look.line, min: 0.2, max: 6, step: 0.1, def: LOOK_DEFAULTS.line, set: (v) => set('line', v, false), done: () => renderPanel() }),
       swatches(['#efe9da', '#ffffff', '#1d4e86', '#17181d', '#dfe8d8', '#f2d9c9'], S.look.paper, 'paper', (c) => set('paper', c), 'Paper colour'),
       h('div', { class: 'btnrow' }, btn('Style’s own paper', 'paper-reset', () => set('paper', null), { disabled: !S.look.paper }))),
+    section('Light', h('div', { class: 'chips', role: 'group', 'aria-label': 'Time of day' }, LIGHTS.map(([k, l]) => h('button', { type: 'button', class: 'pchip', testid: `light-${k}`, 'aria-pressed': String(S.look.light === k), onClick: () => set('light', k) }, l))), hint('Lamps, lights, lanterns, the furnace and the fire glow as it gets dark. A passing day takes a few minutes while the machine runs. The house keeps its own light.')),
+    ...palettes(DECOR_GROUPS),
+    section('Sound', boolRow({ label: 'Sound', id: 'cozy-sound', value: S.sound, set: setSound }), numRow({ label: 'Volume', id: 'volume', value: S.volume, min: 0, max: 1, step: 0.05, def: 0.6, set: (v) => { S.volume = v; if (audio.ready) audio.setLevel(v); save(); }, done: () => renderPanel() })),
     section('Module casing', h('div', { class: 'chips', role: 'group', 'aria-label': 'Casing of every module' }, CASINGS.filter(([k]) => k !== 'auto').map(([k, l]) => h('button', { type: 'button', class: 'pchip', testid: `casing-${k}`, 'aria-pressed': String(S.look.casing === k), onClick: () => set('casing', k) }, l))), hint('For every module left on “As in Look”. A single module can differ: see its Part settings.')),
     section('Supports',
       h('div', { class: 'chips', role: 'group', 'aria-label': 'How machines are held up' }, SUPPORT_MODES.map(([k, l]) => h('button', { type: 'button', class: 'pchip', testid: `support-${k}`, 'aria-pressed': String(S.look.support === k), onClick: () => set('support', k) }, l))),
@@ -1169,7 +1173,14 @@ function applyPanelFilter() {
   });
   const count = document.querySelector('[data-testid="panel-search-count"]'); if (count) count.textContent = q ? `${n} found` : '';
 }
-const SECTIONS = { Engine: engineSections, Goldberg: goldbergSections, Items: itemsSections, Cozy: cozySections, Part: partSections, Links: linkSections, Run: runSections, Look: lookSections, Draw: drawSections, Export: exportSections };
+// the house game keeps to its own file; this is all it is given
+const house = createHouse({
+  S, h, btn, section, hint, chip: (type, label) => chip(type, label), change: (fn) => change(fn), setMessage: (m) => setMessage(m), renderPanel: () => renderPanel(), shownSim: () => shown(),
+  setLook: (k, v) => { S.look[k] = v; save(); renderPanel(); render(); },
+  workshopDoc: () => exampleById('cozy').make(),
+  replaceDoc: (doc, view) => { dropTake(); S.doc = doc; S.sel = null; S.pending = null; S.view = view; rebuild(); hist.reset(snapState()); save(); buildStrip(); refreshMachinePill(); house.settle(); render(); },
+});
+const SECTIONS = { House: () => house.sections(), Engine: engineSections, Goldberg: goldbergSections, Items: itemsSections, Part: partSections, Links: linkSections, Run: runSections, Look: lookSections, Draw: drawSections, Export: exportSections };
 function renderPanel() {
   const host = document.getElementById('panel-body'); if (!host) return;
   for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', String(t.dataset.tab === S.tab));
@@ -1229,7 +1240,7 @@ async function openFile(e) {
   try {
     const raw = JSON.parse(await file.text());
     if (!cleanDoc(raw?.doc || raw)) throw new Error('not a Machine Base file');
-    toEdit({ quiet: true }); adopt(raw); S.sel = null; rebuild(); remember(); save(); buildStrip(); renderPanel(); render(); refreshMachinePill(); setMessage(`Opened ${S.doc.name}.`);
+    house.stash(); toEdit({ quiet: true }); adopt(raw); S.sel = null; rebuild(); remember(); save(); buildStrip(); renderPanel(); render(); refreshMachinePill(); house.settle(); setMessage(`Opened ${S.doc.name}.`);
   } catch (err) { setMessage(`That file could not be opened: ${err.message}.`); }
 }
 function menuBar() {
@@ -1288,7 +1299,7 @@ function openHelp() {
   helpEl = h('div', { class: 'help-overlay', testid: 'help-overlay', onClick: (e) => { if (e.target === helpEl) closeHelp(); } }, h('div', { class: 'help-card', role: 'dialog', 'aria-label': 'Help' },
     h('h2', null, 'How to build a machine'),
     h('ol', null,
-      item('1', 'Add', 'Engine: modules that bolt together, mechanisms, wind, water and electricity. Goldberg: chain reactions. Cozy: light, sound and company. Tap a part, or drag it onto the stage.'),
+      item('1', 'Add', 'Engine: modules that bolt together, mechanisms, wind, water and electricity. Goldberg: chain reactions. Look: light, sound, company and style. Tap a part, or drag it onto the stage.'),
       item('2', 'Place', 'Drag to move. Modules couple when their edges meet. Round handle turns, square handle sizes. Cogs click into mesh or onto a shaft. Hold on a part to change its depth and more.'),
       item('3', 'Connect', 'Pick the connect tool and tap two dots: belts, rods, ropes, springs, air pipes and signal wires.'),
       item('4', 'Run', 'Press Run. Drag loose things, tap switches, motors and valves. Reset puts it all back.'),
@@ -1341,7 +1352,7 @@ function build() {
     h('div', { class: 'viewbar-more', id: 'toolbar2', testid: 'toolbar2', hidden: true }));
   const stagebar = h('div', { class: 'stagebar' }, h('button', { type: 'button', class: 'btn icon', testid: 'stage-sound', onClick: () => setSound(!S.sound) }), h('button', { type: 'button', class: 'btn run', testid: 'stage-run', onClick: () => { toggle(); renderPanel(); } }), h('button', { type: 'button', class: 'btn', testid: 'stage-reset', title: 'Reset (R)', onClick: reset }, icon('reset'), 'Reset'));
   const back = h('button', { type: 'button', class: 'btn back', testid: 'stage-back', onClick: () => setStageOnly(false) }, 'Show controls');
-  wrapEl = h('section', { class: 'stage-wrap' }, stage, viewbar, stagebar, h('div', { class: 'modechip', id: 'modechip', testid: 'modechip', 'aria-live': 'polite' }), back);
+  wrapEl = h('section', { class: 'stage-wrap' }, stage, viewbar, stagebar, h('div', { class: 'modechip', id: 'modechip', testid: 'modechip', 'aria-live': 'polite' }), house.element(), back);
   const tabs = h('nav', { class: 'tabs', role: 'tablist' }, TABS.map((t) => h('button', { type: 'button', class: 'tab', role: 'tab', 'data-tab': t, testid: `tab-${t}`, onClick: () => { S.tab = t; renderPanel(); } }, t)));
   const search = h('div', { class: 'panel-search' }, h('input', { type: 'search', class: 'psearch', placeholder: 'Find a control…', 'aria-label': 'Find a control in this tab', testid: 'panel-search', autocomplete: 'off', onInput: (e) => { panelFilter = e.target.value; if (!panelFilter) renderPanel(); else applyPanelFilter(); } }), h('span', { class: 'psearch-n', testid: 'panel-search-count', 'aria-live': 'polite' }));
   const panel = h('section', { class: 'panel' }, tabs, search, h('p', { id: 'msg', testid: 'msg', role: 'status', 'aria-live': 'polite' }, S.message), h('div', { id: 'panel-body', class: 'panel-body' }));
@@ -1418,6 +1429,8 @@ function start() {
   if (!restored) { S.doc = exampleById('cozy').make(); S.look.light = 'evening'; }
   rebuild(); hist.reset(snapState());
   build();
+  loadRenders(() => render());
+  house.resume();
   if (restored) setMessage('Reopened where you left off.');
   document.addEventListener('keydown', keys);
   window.addEventListener('pagehide', writeSession);

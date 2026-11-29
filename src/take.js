@@ -33,7 +33,7 @@ export function cleanTake(raw) {
   const doc = cleanDoc(raw.doc); if (!doc) return null;
   const nums = (a) => Array.isArray(a) && a.every(Number.isFinite);
   const frames = raw.frames.slice(0, MAX_SECONDS * 60);
-  if (!frames.every((f) => f && Number.isFinite(f.t) && nums(f.m) && f.m.length % 8 === 0 && nums(f.air) && nums(f.parts) && nums(f.w))) return null;
+  if (!frames.every((f) => f && Number.isFinite(f.t) && nums(f.m) && f.m.length % 8 === 0 && nums(f.air) && nums(f.parts) && nums(f.w) && (f.h == null || (Array.isArray(f.h) && f.h.every(nums))))) return null;
   const events = (Array.isArray(raw.events) ? raw.events : []).filter((e) => e && Number.isInteger(e.frame) && typeof e.id === 'string' && typeof e.what === 'string').slice(0, 20000);
   const shape = (s) => s && (Number.isFinite(s.r) ? Number.isFinite(s.x) && Number.isFinite(s.y) : Array.isArray(s.v) && s.v.length > 2 && s.v.every((q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1])));
   const born = Array.isArray(raw.born) ? raw.born : [];

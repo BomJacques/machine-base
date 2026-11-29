@@ -117,7 +117,8 @@ function trespass(doc, s) {
     for (const b of s.bays) boxes.push([b.from + 0.1, b.low + 0.06, b.to - 0.1, b.high - 0.06, 'brace']);
     for (const p of s.platforms) boxes.push([p.x0, p.y - 0.03, p.x1, p.y + 0.02, 'deck']);
     if (s.ladder) boxes.push([s.ladder.x - 0.09, s.ladder.low + 0.05, s.ladder.x + 0.09, s.ladder.high, 'ladder']);
-  } else if (s.mode === 'hung') for (const h of s.hangers) boxes.push([h.x - 0.02, h.from + 0.06, h.x + 0.02, h.to - 0.06, 'hanger']);
+    for (const [[ax, ay], [bx, by]] of s.knees) boxes.push([Math.min(ax, bx) + 0.04, ay + 0.04, Math.max(ax, bx) - 0.04, by - 0.04, 'knee']);
+  } else if (s.mode === 'hung') { for (const h of s.hangers) boxes.push([h.x - 0.02, h.from + 0.06, h.x + 0.02, h.to - 0.06, 'hanger']); for (const q of s.ties) boxes.push([q.a + 0.08, q.low + 0.04, q.b - 0.08, q.high - 0.04, 'tie']); }
   else if (s.side) boxes.push([Math.min(s.beam.from, s.beam.to), s.beam.y - 0.1, Math.max(s.beam.from, s.beam.to), s.beam.y - 0.02, 'bracket']);
   const bad = [];
   // only upright, level parts are checked against their boxes: a tilted one is mostly empty box

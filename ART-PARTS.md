@@ -1,7 +1,36 @@
 # Machine Base: art parts list
 
 Every part, what would need modelling in Blender or drawing in Illustrator, and what should stay drawn by the program.
-Nothing has been replaced yet. All art is still drawn in code (`src/*draw.js`, `src/cozy.js`).
+Nothing has been replaced. All art is still drawn in code (`src/*draw.js`, `src/cozy.js`), except for one trial.
+
+## Trial: the Blender boiler
+
+Select a boiler, then **Part → Drawn as → Blender trial** (Workshop style only; others keep the line art).
+
+| Piece | File in `art/blender/` | In the game |
+| --- | --- | --- |
+| Body | `boiler-body.webp` | still |
+| Fire, 6 frames | `boiler-flames.webp` | cycles; taller with more fire |
+| Grate bars | `boiler-grate.webp` | over the fire |
+| Needle | `boiler-needle.webp` | turns with steam pressure |
+
+The casing, pipes, shaft and steam puffs stay drawn by the game. The four pictures come to about 32 KB (42 KB inside the HTML file).
+At that rate the 21 modules would add roughly 0.9 MB, inside the 2 MB budget.
+
+To change it: edit `boiler.py`, then run
+
+```
+blender --background --factory-startup --python art/blender/boiler.py
+node art/blender/embed.mjs
+node build.mjs
+```
+
+This used Blender 5.2 from the command line. The Blender MCP add-on was not used.
+
+## Sheets
+
+`node pieces.mjs` makes `art/machinebase-pieces.png`: 317 separate pieces, each once, with sizes (the list is `art/pieces-list.js`,
+redrawn after the game's own drawing code). `node sprites.mjs` makes a sheet of the 97 whole parts.
 
 ## How new art would get into the game
 
@@ -168,7 +197,7 @@ which is why SVG is the better fit here.
 
 ## Suggested order
 
-1. Trial: boiler (Blender) and barrel (SVG), side by side in the game. Decide the route.
+1. Trial: boiler in Blender (done, awaiting a verdict) and a barrel in SVG (not started). Decide the route.
 2. The module kit, then the 21 modules.
 3. Company and decor.
 4. Emitter, lever and cutters; objects.
@@ -178,7 +207,7 @@ which is why SVG is the better fit here.
 ## Tool connections (checked 29 November 2026)
 
 - No Blender or Illustrator tools are connected to the session that wrote this.
-- Installed on this computer: **Blender 4.5.3 and 5.2** (`E:\blender`), **Illustrator 2026 and 2027**.
+- Installed on this computer: **Blender 4.5.3 and 5.2**, **Illustrator 2026 and 2027**.
 - Blender 5.2 already has the **Blender Lab "MCP" add-on** (version 1.0.0). It still needs Blender open with the add-on's server
   running, and the matching MCP server added to Claude, before a session can use it. Neither has been tried.
 - A search of the connector registry found no Blender connector. It lists an **Adobe** connector ("Adobe for creativity"), not
