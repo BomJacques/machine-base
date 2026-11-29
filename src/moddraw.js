@@ -292,6 +292,15 @@ export function moduleArt(gearPath) {
         for (let y = -0.2 + shift; y < 0.62; y += 0.34) { p.shape([[-0.23, y + 0.1], [-0.09, y + 0.1], [-0.11, y], [-0.21, y]], p.fill('#c8703f')); p.shape([[0.09, 0.42 - y + 0.1], [0.23, 0.42 - y + 0.1], [0.21, 0.42 - y + 0.2], [0.11, 0.42 - y + 0.2]], p.fill('#c8703f')); }
       });
     },
+    m_chopper(p, s, o) {
+      const drop = ramDrop(s.bodies.shaft.a); const y = 0.46 - drop * 0.7;
+      o.home(() => {
+        frame(p, s, o); deckArt(p, s, o);
+        p.rect(0, 0.64, 0.7, 0.14, p.fill(IRON), 0.03); p.line(0, 0.6, 0, y + 0.18, p.pal.line, 0.08 + p.lw); p.line(0, 0.6, 0, y + 0.18, p.fill(STEEL), 0.08);
+        p.shape([[-0.07, y - 0.06], [0.07, y + 0.06], [0.12, y + 0.34], [-0.12, y + 0.34]], p.fill('#c9d1da')); p.rect(0, y + 0.36, 0.3, 0.08, p.fill(COPPER), 0.02);
+        cog(p, -0.62, 0.2, 0.2, s.bodies.shaft.a * 1.5, BRASS, gearPath);
+      });
+    },
     m_pump(p, s, o) {
       const a = s.bodies.shaft.a; const level = Math.min(1, s.clock);
       o.home(() => {
@@ -336,6 +345,8 @@ export function drawOre(p, sim, layer) {
     if (!b.active || b.layer !== layer) continue;
     const c = p.ctx; c.save(); c.translate(b.x, b.y); c.rotate(b.a);
     const load = b.part.p.load;
+    // a sliced lump keeps the colour of what it was cut from
+    if (b.dynamic) { const tint = b.stamped ? [BRASS, '#f3ead6', '#d9a964', '#5fa779'][b.stamped - 1] : LOAD_COLOUR[load] || LOAD_COLOUR.ore; for (const s of b.shapes) p.shape(s.v, p.fill(tint)); c.restore(); continue; }
     if (b.stamped === 1) { p.shape([[-0.14, -0.07], [0.14, -0.07], [0.09, 0.07], [-0.09, 0.07]], p.fill(BRASS)); p.line(-0.06, 0.02, 0.06, 0.02, p.pal.line, p.lw * 0.6); } else if (b.stamped === 2) { p.shape([[-0.11, -0.09], [0.11, -0.09], [0.09, 0.07], [0.02, 0.05], [0.05, 0.11], [-0.05, 0.11], [-0.02, 0.05], [-0.09, 0.07]], p.fill('#f3ead6')); p.line(-0.05, -0.02, 0.05, -0.02, p.pal.line, p.lw * 0.7); } else if (b.stamped === 3) { for (const y of [-0.055, 0.01, 0.075]) p.rect(0, y, 0.27, 0.052, p.fill('#d9a964'), 0.006); } else if (b.stamped === 4) { p.rect(0, -0.025, 0.12, 0.15, p.fill('#5fa779'), 0.04); p.rect(0, 0.075, 0.05, 0.07, p.fill('#5fa779'), 0.01); p.rect(0, 0.115, 0.055, 0.03, p.fill('#a4703f'), 0.005); p.rect(0, -0.03, 0.1, 0.045, p.pal.paper, 0.004); } else if (load === 'logs') { p.disc(0, 0, 0.115, p.fill('#8c5f38')); p.disc(0, 0, 0.075, p.fill('#d9a964')); p.disc(0, 0, 0.035, null, p.pal.line, p.lw * 0.5); } else { p.shape(b.shapes[0].v, p.fill(LOAD_COLOUR[load] || LOAD_COLOUR.ore)); p.line(-0.05, 0.02, 0.02, 0.06, p.pal.line, p.lw * 0.5); p.line(0.02, 0.06, 0.06, -0.02, p.pal.line, p.lw * 0.5); }
     c.restore();
   }

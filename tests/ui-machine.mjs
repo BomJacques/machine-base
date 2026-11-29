@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { leverKnob } from '../src/items.js';
 
 const [name, pwDir, shots] = process.argv.slice(2);
 const pw = createRequire(path.join(pwDir, 'x.js'))('playwright');
@@ -31,7 +32,7 @@ const pixels = () => ev(() => { const c = document.querySelector('[data-testid="
 
 await wait(500);
 const start = await ev(() => ({ title: document.title, tabs: [...document.querySelectorAll('.tab')].map((t) => t.textContent), parts: window.__machineBase.S.doc.parts.length, name: window.__machineBase.S.doc.name, chips: document.querySelectorAll('.chipbtn').length }));
-check('it opens in the workshop, with Engine, Goldberg and Cozy tabs and the parts palette', start.title === 'Machine Base' && start.tabs.length === 9 && start.tabs.slice(0, 3).join() === 'Engine,Goldberg,Cozy' && start.parts > 25 && start.name === 'Tinkerer’s workshop' && start.chips >= 45, start);
+check('it opens in the workshop, with Engine, Goldberg, Items and Cozy tabs and the parts palette', start.title === 'Machine Base' && start.tabs.length === 10 && start.tabs.slice(0, 4).join() === 'Engine,Goldberg,Items,Cozy' && start.parts > 25 && start.name === 'Tinkerer’s workshop' && start.chips >= 45, start);
 check('the stage is drawn', (await pixels()).colours > 12);
 await shot('start');
 
@@ -270,7 +271,7 @@ check('Reset puts everything back where it was drawn', Math.abs(after.y - 4) < 1
 // ---------- a part can always be moved ----------
 const stuck = [];
 const kinds = [];
-for (const tab of ['Engine', 'Goldberg', 'Cozy']) { await q(`tab-${tab}`).click(); await wait(150); kinds.push(...await ev(() => [...document.querySelectorAll('.chipbtn')].map((b) => b.dataset.testid.slice(4)))); }
+for (const tab of ['Engine', 'Goldberg', 'Items', 'Cozy']) { await q(`tab-${tab}`).click(); await wait(150); kinds.push(...await ev(() => [...document.querySelectorAll('.chipbtn')].map((b) => b.dataset.testid.slice(4)))); }
 for (const type of kinds) {
   await ev((t) => { const m = window.__machineBase; m.newMachine(); m.addAt(t, -1, 3); }, type); await wait(60);
   for (let n = 0; n < 2; n++) {
@@ -321,6 +322,59 @@ for (const [id, secs] of [['chain', 12], ['air', 8], ['pulleys', 8], ['grand', 1
   check(`${id}: a take made at once has its frames and events`, t.n === secs * 30 && t.events > 3 && (id !== 'chain' || t.rang), t);
   await ev((f) => window.__machineBase.setFrame(f), id === 'chain' ? 260 : 100); await wait(250); await shot(`ex-${id}`);
 }
+
+// ---------- heaps, emitters, the throttle and cutting ----------
+const loose = () => ev(() => { const S = window.__machineBase.S; const live = S.sim.bodies.filter((b) => b.dof === 'free' && b.active); const chops = S.sim.events.filter((e) => e.what === 'chop').length; return { n: live.length, asleep: live.filter((b) => b.asleep).length, pieces: live.filter((b) => b.dynamic).length, chops, t: S.sim.t }; });
+const warm = (secs) => ev((n) => { const m = window.__machineBase; for (let i = 0; i < n * 30; i++) m.S.sim.step(1 / 30); m.render(); }, secs);
+await ev(() => window.__machineBase.reset()); await q('tab-Items').click(); await q('example-yard').click(); await wait(300);
+await q('stage-run').click(); await wait(1500); await q('stage-run').click(); await warm(30); await wait(200);
+const heap = await loose();
+check('the chopping yard pours, slices and heaps up, and the heap settles', heap.n > 40 && heap.pieces > 5 && heap.chops > 5 && heap.asleep > 10, heap);
+await shot('yard');
+await q('sweep').click(); await wait(300);
+check('Sweep up clears the loose things away', (await loose()).n < 8, await loose());
+await q('stage-reset').click(); await q('menu-file').click(); await q('file-new').click(); await wait(200);
+await q('tab-Items').click(); await q('add-emitter').click(); await wait(200);
+const em = (await doc()).parts[0];
+await ev((id) => { const m = window.__machineBase; m.change(() => { Object.assign(m.S.doc.parts[0], { x: 0, y: 5 }); }); m.selectIt({ kind: 'part', id }, { tab: true }); }, em.id); await wait(200);
+await q('emits-axe').click(); await wait(150);
+check('an emitter is told to make axes', (await doc()).parts[0].p.emits === 'axe');
+await q('add-throttle').click(); await wait(200);
+let dd = await doc(); const lever = dd.parts.find((x) => x.type === 'throttle');
+check('one tap adds a throttle wired to it', Boolean(lever) && dd.links.some((l) => l.type === 'wire' && l.a.part === lever.id && l.b.part === em.id), dd.links);
+await ev((id) => { const m = window.__machineBase; m.change(() => { Object.assign(m.S.doc.parts.find((x) => x.id === id), { x: 3, y: 3 }); }); m.selectIt(null); }, lever.id); await wait(200);
+const knobAt = async (level) => { const [kx, ky] = leverKnob(level); return at(3 + kx, 3 + ky); };
+await drag(await knobAt(lever.p.level), await knobAt(0.9));
+const set = (await doc()).parts.find((x) => x.id === lever.id);
+check('dragging the lever knob sets the speed and leaves the lever in place', set.p.level > 0.8 && set.x === 3 && set.y === 3, [set.p.level, set.x, set.y]);
+await q('stage-run').click(); await wait(300); await warm(6); const fast = (await loose()).n;
+await drag(await knobAt(set.p.level), await knobAt(0)); await wait(200); const held3 = (await loose()).n; await warm(5); const off = (await loose()).n;
+check('while running, the lever slows the emitter and shuts it off at nothing', fast > 6 && off - held3 <= 1, [fast, held3, off]);
+await q('stage-reset').click(); await wait(200);
+await ev(() => { const m = window.__machineBase; m.newMachine(); m.addAt('barrel', -4, 0.6); m.selectIt({ kind: 'part', id: m.S.doc.parts[0].id }, { tab: true }); }); await wait(200);
+await q('emit-copies').click(); await wait(200);
+dd = await doc(); const copier = dd.parts.find((x) => x.type === 'emitter');
+check('any thing can be turned into an emitter of copies', copier?.tpl?.type === 'barrel', copier);
+await ev(() => { const m = window.__machineBase; m.newMachine(); m.addAt('emitter', 0, 5); m.addAt('wire', 0, 3); }); await wait(150);
+await q('stage-run').click(); await wait(300); await warm(8); await shot('wire');
+check('things falling through the slicing wire come apart', (await loose()).chops > 0 && (await loose()).pieces > 1, await loose());
+await q('stage-reset').click(); await wait(200);
+
+// ---------- scaffolding, brackets and hangers ----------
+await q('tab-Engine').click(); await q('example-gantry').click(); await q('tab-Look').click(); await wait(300);
+const held4 = new Set(); for (const m of ['off', 'auto', 'scaffold', 'wall', 'hung']) { await q(`support-${m}`).click(); await wait(250); held4.add((await pixels()).h); await shot(`support-${m}`); }
+check('each way of holding the machines up looks different', held4.size === 5, held4.size);
+await q('support-auto').click(); const mats = new Set(); for (const m of ['timber', 'iron', 'steel']) { await q(`support-style-${m}`).click(); await wait(250); mats.add((await pixels()).h); }
+check('three materials each look different', mats.size === 3, mats.size);
+await q('support-style-mixed').click(); await q('chk-look-supportLoose').check().catch(() => {}); await wait(150);
+const tall = (await doc()).parts.find((x) => x.type === 'm_gearbox');
+await ev((id) => { window.__machineBase.selectIt({ kind: 'part', id }, { tab: true }); }, tall.id); await wait(200);
+const wasHeld = await pixels(); await q('opt-support-off').click(); await wait(250);
+check('one unit can be set apart from the rest', (await doc()).parts.find((x) => x.id === tall.id).support === 'off' && (await pixels()).h !== wasHeld.h);
+await q('stage-run').click(); await wait(1500);
+check('and the gantry runs', await ev(() => Math.abs([...window.__machineBase.S.sim.parts.values()].find((p) => p.part.type === 'm_cogs').bodies.shaft.w) > 0.5));
+await q('stage-reset').click(); await wait(200);
+await ev(() => { window.__machineBase.loadExample('chain'); });
 
 // ---------- export ----------
 await ev(() => { const m = window.__machineBase; m.loadExample('chain'); m.S.length = 2; m.instantTake(); }); await wait(900);
@@ -413,7 +467,7 @@ check('it runs on the tablet layout', (await tablet.evaluate(() => window.__mach
 if (shots) await tablet.screenshot({ path: path.join(shots, `mb-tablet-${name}.png`) });
 
 // how quickly it runs
-const speed = await ev(() => { const m = window.__machineBase; const out = {}; for (const id of ['cozy', 'bench', 'grand', 'boiler', 'chain', 'cogs', 'air', 'pulleys']) { m.loadExample(id); m.step(1); const t = performance.now(); for (let i = 0; i < 60; i++) m.step(1); out[id] = Math.round(((performance.now() - t) / 60) * 10) / 10; } return out; });
+const speed = await ev(() => { const m = window.__machineBase; const out = {}; for (const id of ['cozy', 'bench', 'gantry', 'yard', 'grand', 'boiler', 'chain', 'cogs', 'air', 'pulleys']) { m.loadExample(id); m.step(1); if (id === 'yard') for (let i = 0; i < 1200; i++) m.S.sim.step(1 / 30); const t = performance.now(); for (let i = 0; i < 60; i++) m.step(1); out[id] = Math.round(((performance.now() - t) / 60) * 10) / 10; } return out; });
 check('a frame of every example is worked out and drawn well inside its time', Object.values(speed).every((v) => v < 25), speed);
 
 check('no errors in the page', errors.length === 0, errors.slice(0, 3).join(' | '));

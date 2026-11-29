@@ -8,13 +8,20 @@ import { collide } from './collide.js';
 import { PARTS, TOOTHED, RECEIVERS, describe } from './parts.js';
 import { CLOCKED, SHAFT_R, couplings, shaftWork, moduleAir, moduleStuff, isModule } from './modules.js';
 import { DRIVERS, WORM_R, isMechanism, mechWork, findMeshes, mechSolve, clutchStep, mechSignals } from './mechanisms.js';
+import { isCutter, bladesOf, bladeIn, slice } from './items.js';
 
 export const SUB = 1 / 1200;
 export const ATM = 1;
 const PIPE_G = 5;
 const MESH_SLACK = 0.05;
 const SHAFT_SLACK = 0.07;
-const MOVABLE = (b) => (b.dof === 'free' || b.dof === 'pin' || b.dof === 'slide') && !b.frozen;
+const MOVABLE = (b) => (b.dof === 'free' || b.dof === 'pin' || b.dof === 'slide') && !b.frozen && !b.asleep;
+/** The most loose things in play at once, and the most sliced pieces kept. */
+export const MAX_LOOSE = 260;
+export const MAX_PIECES = 110;
+/** With more loose things than this on the move, steps are a little longer so that the machine keeps up. */
+const CROWD = 50;
+const loose = (b) => b.spawn || b.dynamic;
 
 export const WORLD_DEFAULTS = Object.freeze({ width: 14, height: 8, gravity: 12, air: 0.05, walls: true, grip: 1, bounce: 1, wind: 1 });
 
@@ -23,7 +30,7 @@ export const WORLD_DEFAULTS = Object.freeze({ width: 14, height: 8, gravity: 12,
 // ---------------------------------------------------------------------------------------------------------------
 /** The give of a body at (rx, ry) from its centre to a push along (nx, ny); 0 if it cannot move that way. */
 function give(b, rx, ry, nx, ny) {
-  if (b.frozen) return 0;
+  if (b.frozen || b.asleep) return 0;
   if (b.dof === 'free') { const c = rx * ny - ry * nx; return b.im + c * c * b.ii; }
   if (b.dof === 'pin') {
     const c = rx * ny - ry * nx;
@@ -41,13 +48,13 @@ function turn(b, d) { const q = d / b.k; for (const m of b.train.members) m.a +=
 function slideTo(b, s) { b.s = clamp(s, 0, b.travel); b.x = b.x0 + b.ux * b.s; b.y = b.y0 + b.uy * b.s; }
 /** Move a body by a push (Px, Py) applied at (rx, ry) from its centre. */
 function push(b, Px, Py, rx, ry) {
-  if (b.frozen) return;
+  if (b.frozen || b.asleep) return;
   if (b.dof === 'free') { b.x += Px * b.im; b.y += Py * b.im; b.a += (rx * Py - ry * Px) * b.ii; } else if (b.dof === 'pin') turn(b, (rx * Py - ry * Px) * b.ii);
   else if (b.dof === 'slide') slideTo(b, b.s + (Px * b.ux + Py * b.uy) * b.im);
 }
 /** The same for speed. */
 function kick(b, Px, Py, rx, ry) {
-  if (b.frozen) return;
+  if (b.frozen || b.asleep) return;
   if (b.dof === 'free') { b.vx += Px * b.im; b.vy += Py * b.im; b.w += (rx * Py - ry * Px) * b.ii; } else if (b.dof === 'pin') {
     const q = ((rx * Py - ry * Px) * b.ii) / b.k; for (const m of b.train.members) m.w += m.k * q;
   } else if (b.dof === 'slide') b.vs += (Px * b.ux + Py * b.uy) * b.im;
@@ -55,22 +62,30 @@ function kick(b, Px, Py, rx, ry) {
 const velX = (b, ry) => (b.dof === 'free' ? b.vx - b.w * ry : b.dof === 'pin' ? -b.w * ry : b.dof === 'slide' ? b.ux * b.vs : b.dof === 'kin' ? b.vx : 0);
 const velY = (b, rx) => (b.dof === 'free' ? b.vy + b.w * rx : b.dof === 'pin' ? b.w * rx : b.dof === 'slide' ? b.uy * b.vs : b.dof === 'kin' ? b.vy : 0);
 
-/** The body's shapes where it is now. */
+/** The body's shapes where it is now. The same objects are brought up to date each time, to spare the memory. */
 export function worldShapes(b) {
   if (b.cx === b.x && b.cy === b.y && b.ca === b.a) return b.world;
+  if (!b.world) {
+    b.world = b.shapes.map((sh) => (sh.r != null ? { x: 0, y: 0, r: sh.r, box: [0, 0, 0, 0] } : { v: sh.v.map(() => [0, 0]), box: [0, 0, 0, 0] }));
+    b.box = [0, 0, 0, 0];
+  }
   const c = Math.cos(b.a); const s = Math.sin(b.a); let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
-  b.world = b.shapes.map((sh, i) => {
+  for (let i = 0; i < b.shapes.length; i++) {
+    const sh = b.shapes[i]; const w = b.world[i]; const box = w.box;
     if (sh.r != null) {
-      const x = b.x + sh.x * c - sh.y * s; const y = b.y + sh.x * s + sh.y * c;
-      x0 = Math.min(x0, x - sh.r); y0 = Math.min(y0, y - sh.r); x1 = Math.max(x1, x + sh.r); y1 = Math.max(y1, y + sh.r);
-      return { x, y, r: sh.r, box: [x - sh.r, y - sh.r, x + sh.r, y + sh.r] };
+      w.x = b.x + sh.x * c - sh.y * s; w.y = b.y + sh.x * s + sh.y * c;
+      box[0] = w.x - sh.r; box[1] = w.y - sh.r; box[2] = w.x + sh.r; box[3] = w.y + sh.r;
+    } else {
+      let a0 = Infinity; let b0 = Infinity; let a1 = -Infinity; let b1 = -Infinity;
+      for (let k = 0; k < sh.v.length; k++) {
+        const lx = sh.v[k][0]; const ly = sh.v[k][1]; const x = b.x + lx * c - ly * s; const y = b.y + lx * s + ly * c; const q = w.v[k]; q[0] = x; q[1] = y;
+        if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y;
+      }
+      box[0] = a0; box[1] = b0; box[2] = a1; box[3] = b1;
     }
-    let a0 = Infinity; let b0 = Infinity; let a1 = -Infinity; let b1 = -Infinity;
-    const v = sh.v.map(([lx, ly]) => { const x = b.x + lx * c - ly * s; const y = b.y + lx * s + ly * c; a0 = Math.min(a0, x); b0 = Math.min(b0, y); a1 = Math.max(a1, x); b1 = Math.max(b1, y); return [x, y]; });
-    x0 = Math.min(x0, a0); y0 = Math.min(y0, b0); x1 = Math.max(x1, a1); y1 = Math.max(y1, b1);
-    return { v, box: [a0, b0, a1, b1] };
-  });
-  b.box = [x0, y0, x1, y1]; b.cx = b.x; b.cy = b.y; b.ca = b.a;
+    if (box[0] < x0) x0 = box[0]; if (box[1] < y0) y0 = box[1]; if (box[2] > x1) x1 = box[2]; if (box[3] > y1) y1 = box[3];
+  }
+  b.box[0] = x0; b.box[1] = y0; b.box[2] = x1; b.box[3] = y1; b.cx = b.x; b.cy = b.y; b.ca = b.a;
   return b.world;
 }
 const apart = (p, q, m = 0) => p[0] > q[2] + m || q[0] > p[2] + m || p[1] > q[3] + m || q[1] > p[3] + m;
@@ -89,13 +104,13 @@ function boxed(sh) {
 // ---------------------------------------------------------------------------------------------------------------
 export function createSim(doc) {
   const world = { ...WORLD_DEFAULTS, ...doc.world };
-  const sim = { world, doc, t: 0, ticks: 0, ore: [], couplings: [], slips: [], bodies: [], parts: new Map(), links: [], air: [], pipes: [], wires: [], events: [], logged: 0, jammed: new Set(), grabbed: null };
+  const sim = { world, doc, t: 0, ticks: 0, born: [], ore: [], couplings: [], slips: [], bodies: [], parts: new Map(), links: [], air: [], pipes: [], wires: [], events: [], logged: 0, jammed: new Set(), grabbed: null };
 
   const addBody = (spec, part, pose) => {
     const b = {
       ...spec, id: `${part ? part.id : 'world'}:${spec.key}`, part, i: sim.bodies.length,
       x: pose.x, y: pose.y, a: pose.a, a0: pose.a, w: 0, vx: 0, vy: 0, vs: 0, s: 0, spin: 0, active: true, frozen: false, k: 1,
-      fric: spec.fric ?? 0.5, rest: spec.rest ?? 0.2, solid: spec.solid !== false, layer: part ? part.layer ?? 1 : 1, stamped: 0, carry: null,
+      fric: spec.fric ?? 0.5, rest: spec.rest ?? 0.2, solid: spec.solid !== false, layer: spec.layer ?? (part ? part.layer ?? 1 : 1), stamped: 0, carry: null, asleep: false, still: 0, touch: false, item: spec.item || (spec.dof === 'free' && part ? { type: part.type, p: part.p, color: part.color } : null),
     };
     const md = massOf(spec.shapes, spec.density ?? 2);
     b.mass = md.m || 1; b.I = Math.max(1e-4, md.I); b.im = 0; b.ii = 0; b.comx = 0; b.comy = 0; b.ux = 1; b.uy = 0;
@@ -118,7 +133,7 @@ export function createSim(doc) {
 
   for (const part of doc.parts) {
     const m = describe(part); const a = rad(part.a || 0);
-    const P = { part, def: m, bodies: {}, air: {}, in: false, prevIn: false, active: false, prevActive: false, manual: null, out: false, press: 0, ring: 0, clock: 0, drops: 0, wires: [], touching: false, sound: false, sensor: null };
+    const P = { part, def: m, bodies: {}, air: {}, level: 1, timer: 0, in: false, prevIn: false, active: false, prevActive: false, manual: null, out: false, press: 0, ring: 0, clock: 0, drops: 0, wires: [], touching: false, sound: false, sensor: null };
     sim.parts.set(part.id, P);
     for (const spec of m.bodies) {
       const [x, y] = place(part.x, part.y, a, spec.x, spec.y);
@@ -127,6 +142,7 @@ export function createSim(doc) {
       if (b.spawn) { b.active = false; b.homeX = x; b.homeY = y; if (isModule(part.type)) sim.ore.push(b); }
       if (part.p.held && b.dof !== 'static') b.frozen = true;
       if (part.type === 'battery') P.clock = part.p.start;
+      if (part.type === 'throttle') P.clock = part.p.level;
     }
     for (const pocket of m.air) {
       const node = { id: `${part.id}:${pocket.name}`, part: part.id, name: pocket.name, V: pocket.V, n: pocket.V * (pocket.P ?? ATM), jet: 0 };
@@ -205,6 +221,7 @@ export function createSim(doc) {
   for (const P of sim.parts.values()) if (P.part.type === 'm_gearbox') joints.push({ A: P.bodies.shaft, B: P.bodies.out, ratio: Number(P.part.p.ratio) * (P.part.p.reverse ? -1 : 1), kind: 'gear', rank: 0 });
   buildTrains(sim, belts, joints);
   findMeshes(sim, TOOTHED);
+  sim.tied = new Set(sim.links.flatMap((l) => [l.A?.body?.i, l.B?.body?.i]));
 
   // things that start out resting inside one another are mountings: they are left alone
   const skip = new Set(joined);
@@ -215,11 +232,22 @@ export function createSim(doc) {
   sim.skip = skip;
   for (const P of sim.parts.values()) settleReceiver(sim, P, 0, true);
 
+  /** A piece sliced from something: made while the machine runs, and made again the same way to play a take back. */
+  sim.addPiece = (rec) => {
+    const P = sim.parts.get(rec.part); if (!P) return null;
+    const b = addBody({ key: `piece${sim.born.length}`, dof: 'free', shapes: rec.shapes, density: rec.density, fric: rec.fric, rest: rec.rest, solid: true, layer: rec.layer, item: rec.item, dynamic: true }, P.part, { x: rec.x, y: rec.y, a: rec.a });
+    sim.born.push(rec);
+    if (rec.ore) { b.item = null; sim.ore.push(b); }
+    return b;
+  };
+  sim.setLever = (id, level) => { const P = sim.parts.get(id); if (P && P.part.type === 'throttle') P.clock = clamp(level, 0, 1); };
+  /** Sweeps away everything that has been made or sliced. */
+  sim.sweep = () => { for (const b of sim.bodies) if (loose(b) && b.active) retire(sim, b); sim.dirty = true; };
   sim.step = (dt) => step(sim, dt);
   sim.snapshot = () => snapshot(sim);
   sim.apply = (s) => apply(sim, s);
   sim.poke = (id) => poke(sim, id);
-  sim.grab = (bodyIndex, wx, wy) => { const b = sim.bodies[bodyIndex]; if (!b || b.dof === 'static' || b.dof === 'kin') return false; if (b.frozen) release(sim, sim.parts.get(b.part.id)); const [lx, ly] = unplace(b.x, b.y, b.a, wx, wy); sim.grabbed = { b, lx, ly, x: wx, y: wy }; return true; };
+  sim.grab = (bodyIndex, wx, wy) => { const b = sim.bodies[bodyIndex]; if (!b || b.dof === 'static' || b.dof === 'kin') return false; b.asleep = false; b.still = 0; if (b.frozen && !b.dynamic) release(sim, sim.parts.get(b.part.id)); const [lx, ly] = unplace(b.x, b.y, b.a, wx, wy); sim.grabbed = { b, lx, ly, x: wx, y: wy }; return true; };
   sim.drag = (wx, wy) => { if (sim.grabbed) { sim.grabbed.x = wx; sim.grabbed.y = wy; } };
   sim.letGo = () => { sim.grabbed = null; };
   sim.portWorld = (end) => { const p = portAt(end); if (!p) return null; if (p.body) return place(p.body.x, p.body.y, p.body.a, p.lx, p.ly); const q = p.P.part; return place(q.x, q.y, rad(q.a || 0), p.def.x, p.def.y); };
@@ -285,7 +313,7 @@ function buildTrains(sim, belts, joints) {
       m.train = train; m.ii = train.jam ? 0 : (m.k * m.k) / train.I;
       if (train.jam) { sim.jammed.add(m.part.id); m.frozen = true; }
       const type = m.part.type;
-      if (type === 'motor' || (type === 'conveyor' && m.part.p.motor) || (isModule(type) && m.key === 'shaft') || (DRIVERS.has(type) && m.key === 'main')) train.motors.push(m);
+      if (type === 'motor' || (type === 'conveyor' && m.part.p.motor) || (isModule(type) && m.key === 'shaft') || (DRIVERS.has(type) && m.key === 'main') || ((type === 'saw' || type === 'chopper') && m.part.p.motor)) train.motors.push(m);
     }
     sim.trains.push(train);
   }
@@ -317,13 +345,76 @@ function release(sim, P) {
   if (any) log(sim, P.part.id, 'release');
 }
 
+/** Takes a thing out of play, waking whatever may have been resting on it. */
+function retire(sim, b) {
+  b.active = false; b.asleep = false; wakeNear(sim, b.x, b.y, b.radiusOut + 0.8);
+  b.x = 0; b.y = -50; b.a = 0; b.vx = b.vy = b.w = 0;
+}
+function wakeNear(sim, x, y, r) { for (const b of sim.bodies) if (b.asleep && Math.hypot(b.x - x, b.y - y) < r + b.radiusOut) { b.asleep = false; b.still = 0; } }
+/** A steady scatter: the same machine always throws the same way. */
+const chance = (n) => { const v = Math.sin(n * 12.9898) * 43758.5453; return v - Math.floor(v); };
+
 function drop(sim, P) {
-  const balls = Object.values(P.bodies).filter((b) => b.spawn); if (!balls.length) return;
-  const b = balls.find((q) => !q.active) || balls.reduce((m, q) => (q.born < m.born ? q : m), balls[0]);
-  b.active = true; b.born = ++P.drops; b.stamped = 0; b.carry = null; b.frozen = false; b.solid = true;
-  b.x = b.homeX; b.y = b.homeY; b.a = 0; b.vx = 0; b.vy = -1; b.w = ((P.drops % 3) - 1) * 0.6; b.px = b.x; b.py = b.y; b.pa = 0;
+  const pool = Object.values(P.bodies).filter((b) => b.spawn); if (!pool.length) return;
+  let b = pool.find((q) => !q.active); let old = null;
+  if (!b) { if (P.part.p.full !== 'reuse') return; old = b = pool.reduce((m, q) => (q.born < m.born ? q : m), pool[0]); }
+  const { part } = P; const emitter = part.type === 'emitter'; const n = P.drops + 1;
+  let x = b.homeX; let y = b.homeY; let vx = 0; let vy = -1; let a = 0; let w = ((n % 3) - 1) * 0.6;
+  if (emitter) {
+    const p = part.p; const aim = rad(part.a || 0) - Math.PI / 2; const ux = Math.cos(aim); const uy = Math.sin(aim);
+    const out = 0.14 + b.radiusOut * 0.8; const off = (chance(n) - 0.5) * 0.3 * p.spread; const speed = p.speed * (1 + (chance(n + 0.37) - 0.5) * 0.7 * p.spread);
+    x = part.x + ux * out - uy * off; y = part.y + uy * out + ux * off; vx = ux * speed; vy = uy * speed; a = (chance(n + 0.71) - 0.5) * TAU * p.spread; w = (chance(n + 0.13) - 0.5) * 6 * p.spread;
+  }
+  // nothing comes out while the mouth is blocked, or while there is already as much about as can be worked out
+  let count = 0;
+  for (const q of sim.bodies) {
+    if (q.dof !== 'free' || !q.active || q === old) continue;
+    count++;
+    if (q.layer === b.layer && Math.hypot(q.x - x, q.y - y) < (q.radiusOut + b.radiusOut) * 0.45) return;
+  }
+  if (count >= MAX_LOOSE) return;
+  if (old) wakeNear(sim, old.x, old.y, old.radiusOut + 0.8);
+  b.active = true; b.born = ++P.drops; b.stamped = 0; b.carry = null; b.frozen = false; b.solid = true; b.asleep = false; b.still = 0;
+  b.x = x; b.y = y; b.a = a; b.vx = vx; b.vy = vy; b.w = w; b.px = x; b.py = y; b.pa = a; b.noCut = 0;
   sim.dirty = true;
-  log(sim, P.part.id, 'drop');
+  log(sim, part.id, 'drop');
+}
+
+/** Cutting machines slice whatever their blades are in the middle of. */
+function cut(sim) {
+  for (const P of sim.parts.values()) {
+    if (!isCutter(P.part.type)) continue;
+    const blades = bladesOf(P); if (!blades.length) continue;
+    const layer = P.part.layer ?? 1;
+    for (const blade of blades) {
+      const [[ax, ay], [bx, by]] = blade; const reach = [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
+      const n = sim.bodies.length;
+      for (let i = 0; i < n; i++) {
+        const b = sim.bodies[i];
+        if (b.dof !== 'free' || !b.active || b.frozen || b.layer !== layer || (b.cutBy === P.part.id && sim.t < b.noCut)) continue;
+        worldShapes(b); if (apart(b.box, reach, 0.01)) continue;
+        const [a1, a2] = bladeIn(b, blade); const halves = slice(b.shapes, a1, a2); if (!halves) continue;
+        split(sim, P, b, halves, blade);
+      }
+    }
+  }
+}
+function split(sim, P, b, halves, [[ax, ay], [bx, by]]) {
+  const kept = sim.bodies.filter((q) => q.dynamic && q.active);
+  if (kept.length > MAX_PIECES - 2) { retire(sim, kept[0]); retire(sim, kept[1]); }
+  const len = Math.hypot(bx - ax, by - ay) || 1; const nx = -(by - ay) / len; const ny = (bx - ax) / len;
+  const parent = { x: b.x, y: b.y, a: b.a, vx: b.vx, vy: b.vy, w: b.w };
+  const base = { part: b.part.id, layer: b.layer, density: b.density ?? 2, fric: b.fric, rest: b.rest, item: b.item, ore: sim.ore.includes(b), x: parent.x, y: parent.y, a: parent.a };
+  const stamped = b.stamped;
+  retire(sim, b);
+  halves.forEach((shapes, i) => {
+    const q = sim.addPiece({ ...base, shapes }); if (!q) return;
+    const way = i ? 1 : -1; const rx = q.x - parent.x; const ry = q.y - parent.y;
+    q.vx = parent.vx - parent.w * ry + nx * way * 0.55; q.vy = parent.vy + parent.w * rx + ny * way * 0.55; q.w = parent.w + way * 0.8;
+    q.stamped = stamped; q.cutBy = P.part.id; q.noCut = sim.t + 0.8;
+  });
+  sim.dirty = true;
+  log(sim, P.part.id, 'chop');
 }
 
 function ringBell(sim, P) { P.ring = 0.7; log(sim, P.part.id, 'ring'); }
@@ -331,8 +422,11 @@ function ringBell(sim, P) { P.ring = 0.7; log(sim, P.part.id, 'ring'); }
 /** What a part that answers wires should be doing now. */
 function settleReceiver(sim, P, dt, first = false) {
   const { part } = P; if (!RECEIVERS.has(part.type)) return;
-  const wired = P.wires.length > 0;
-  const input = wired && P.wires.some((w) => w.v);
+  // a throttle lever sets how fast; every other wire says whether
+  let level = null; for (const w of P.wires) if (w.from.part.type === 'throttle') level = (level ?? 1) * w.from.clock * w.from.part.p.max;
+  P.level = level ?? 1;
+  const switches = P.wires.filter((w) => w.from.part.type !== 'throttle'); const wired = switches.length > 0;
+  const input = wired && switches.some((w) => w.v);
   const rose = input && !P.prevIn;
   if (input !== P.prevIn) P.manual = null;
   P.in = input; P.prevIn = input;
@@ -341,14 +435,23 @@ function settleReceiver(sim, P, dt, first = false) {
   let on;
   if (wired) {
     if (mode === 'off') on = !input; else if (mode === 'toggle') on = rose ? !P.active : P.active; else if (mode === 'latch') on = P.active || rose; else on = input;
-  } else on = ['motor', 'compressor', 'conveyor', 'timer', 'm_motor', 'm_engine', 'm_whistle', 'm_hopper', 'clutch', 'waterwheel', 'bulbs', 'lantern'].includes(part.type) ? true : part.type === 'valve' ? part.p.open : false;
+  } else on = ['motor', 'compressor', 'conveyor', 'timer', 'm_motor', 'm_engine', 'm_whistle', 'm_hopper', 'clutch', 'waterwheel', 'bulbs', 'lantern', 'emitter', 'saw', 'chopper', 'guillotine', 'wire'].includes(part.type) ? true : part.type === 'valve' ? part.p.open : false;
   if (P.manual != null) on = P.manual;
+  if (level != null && level <= 0.02) on = false;
   const turnedOn = on && !P.prevActive;
   P.active = on; P.prevActive = on;
-  if (part.type === 'feeder') {
+  if (part.type === 'feeder' || part.type === 'emitter') {
+    const every = part.type === 'feeder' ? part.p.interval : part.p.every;
     if (wired) { if (rose) drop(sim, P); } else if (!first) {
-      P.clock -= dt; if (P.clock <= 0) { drop(sim, P); P.clock += part.p.interval; }
+      if (on || part.type === 'feeder') { if (level == null || level > 0.02) { P.clock -= dt * P.level; if (P.clock <= 0) { drop(sim, P); P.clock += every; } } }
     } else P.clock = 0.25;
+    return;
+  }
+  if (part.type === 'guillotine') {
+    if (!first) {
+      if (wired) { if (rose && P.clock <= 0) P.clock = 0.001; } else if (on) { P.timer += dt * P.level; if (P.timer >= part.p.every && P.clock <= 0) { P.clock = 0.001; P.timer = 0; } }
+      if (P.clock > 0) { P.clock += (dt * Math.max(0.5, Math.min(2, P.level))) / 0.9; if (P.clock >= 1) P.clock = 0; }
+    }
     return;
   }
   if (turnedOn && !first) {
@@ -376,12 +479,13 @@ function signals(sim, dt) {
       const struck = hit || P.struck; P.struck = false;
       if (part.p.mode === 'hold') out = touching || P.press > 0; else if (struck) out = part.p.mode === 'toggle' ? !out : true;
     } else if (part.type === 'timer') {
-      if (P.active) { P.clock += dt; out = (P.clock % part.p.period) >= part.p.period * (1 - part.p.duty); } else { out = false; P.clock = 0; }
+      if (P.active) { P.clock += dt * P.level; out = (P.clock % part.p.period) >= part.p.period * (1 - part.p.duty); } else { out = false; P.clock = 0; }
     } else if (part.type === 'bell') {
       if (hit) ringBell(sim, P);
       out = P.ring > 0;
     } else if (part.type === 'switch' || part.type === 'battery' || part.type === 'clockwork') out = mechSignals(sim, P, dt, log);
     else if (part.type === 'm_dynamo') out = Math.abs(P.bodies.shaft.w) > 1.2;
+    else if (part.type === 'throttle') out = P.clock > 0.02;
     if (out && !P.out) log(sim, part.id, 'out');
     P.out = out;
     if (part.type === 'whistle') { const sound = P.air.a.n / P.air.a.V > 1.12; if (sound && !P.sound) log(sim, part.id, 'whistle'); P.sound = sound; }
@@ -392,6 +496,7 @@ function signals(sim, dt) {
     while (w.queue.length && w.queue[0][0] <= sim.t + 1e-9) w.v = w.queue.shift()[1];
   }
   for (const P of sim.parts.values()) settleReceiver(sim, P, dt);
+  cut(sim);
 }
 
 function poke(sim, id) {
@@ -455,11 +560,12 @@ function drive(sim, h) {
       if (over <= 0.02) continue;
       const { part } = P; const a = rad(part.a || 0);
       for (const b of sim.bodies) {
-        if (!b.active || !MOVABLE(b) || b.layer !== (part.layer ?? 1)) continue;
+        if (!b.active || !(MOVABLE(b) || b.asleep) || b.layer !== (part.layer ?? 1)) continue;
         const points = b.dof === 'pin' ? worldShapes(b).map((s) => (s.r != null ? [s.x, s.y] : [s.v.reduce((t, q) => t + q[0], 0) / s.v.length, s.v.reduce((t, q) => t + q[1], 0) / s.v.length])) : [[b.x, b.y]];
         for (const [x, y] of points) {
           const [lx, ly] = unplace(part.x, part.y, a, x, y);
           if (lx <= 0 || lx >= p.reach || Math.abs(ly) > 0.22 + lx * 0.25) continue;
+          b.asleep = false; b.still = 0;
           // a stream of air: it drags what is in it up towards its own speed, and no faster
           const along = velX(b, y - b.y) * Math.cos(a) + velY(b, x - b.x) * Math.sin(a);
           const wind = p.force * Math.sqrt(Math.min(over, 4)) * (1 - lx / p.reach);
@@ -475,6 +581,15 @@ function drive(sim, h) {
 // ---------------------------------------------------------------------------------------------------------------
 // One step
 // ---------------------------------------------------------------------------------------------------------------
+/** Whether a body is moving enough to disturb a sleeping thing next to it. */
+function stirs(sim, b) {
+  if (b.belt) return Math.abs(beltSpeed(sim, b)) > 0.02;
+  if (b.dof === 'kin') return Math.abs(b.vx) + Math.abs(b.vy) > 0.01;
+  if (b.dof === 'pin') return !b.frozen && Math.abs(b.w) > 0.05;
+  if (b.dof === 'slide') return Math.abs(b.vs) > 0.04;
+  return b.dof === 'free' && !b.asleep && !b.frozen && Math.hypot(b.vx, b.vy) > 0.6;
+}
+
 function nearPairs(sim, dt) {
   const list = sim.bodies.filter((b) => b.active && b.solid);
   const reach = list.map((b) => {
@@ -487,10 +602,14 @@ function nearPairs(sim, dt) {
     const a = list[i]; const am = MOVABLE(a);
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j];
-      if (!am && !MOVABLE(b)) continue;
+      if (!am && !MOVABLE(b) && !a.asleep && !b.asleep) continue;
       if (a.part && b.part && a.layer !== b.layer) continue;
-      if (a.part && a.part === b.part && !(a.spawn && b.spawn) && !(a.spawn && b.deck) && !(b.spawn && a.deck)) continue;
+      if (a.part && a.part === b.part && !(loose(a) && loose(b)) && !(loose(a) && b.deck) && !(loose(b) && a.deck)) continue;
       if (apart(a.box, b.box, reach[i] + reach[j])) continue;
+      // something moving beside a sleeper wakes it: its support may be about to go
+      if (a.asleep && stirs(sim, b)) { a.asleep = false; a.still = 0; }
+      if (b.asleep && stirs(sim, a)) { b.asleep = false; b.still = 0; }
+      if (!MOVABLE(a) && !MOVABLE(b)) continue;
       if (sim.skip.has(`${a.i}|${b.i}`)) continue;
       pairs.push([a, b]);
     }
@@ -513,10 +632,15 @@ function solveContacts(sim, pairs, h, found) {
     }
     if (!list.length) continue;
     // remember each point in both bodies, so that later pushes are measured from where they have moved to
+    A.touch = true; B.touch = true;
+    // nothing dozes off while it rests on something that can move: a belt, a piston, a lever, a gate
+    if (A.belt || A.dof !== 'static' && A.dof !== 'free') B.onBelt = true; if (B.belt || B.dof !== 'static' && B.dof !== 'free') A.onBelt = true;
     for (const c of list) {
       c.la = unplace(A.x, A.y, A.a, c.ax, c.ay); c.lb = unplace(B.x, B.y, B.a, c.bx, c.by);
       const rax = c.ax - A.x; const ray = c.ay - A.y; const rbx = c.bx - B.x; const rby = c.by - B.y;
       c.vn0 = (velX(A, ray) - velX(B, rby)) * c.nx + (velY(A, rax) - velY(B, rbx)) * c.ny;
+      // a real knock wakes a sleeper
+      if (c.vn0 < -0.45) { if (A.asleep) { A.asleep = false; A.still = 0; } if (B.asleep) { B.asleep = false; B.still = 0; } }
     }
     // all the pushing apart first, then all the holding; the order swaps every step so that neither end is favoured
     if (list.length > 1 && sim.ticks % 2) list.reverse();
@@ -627,12 +751,15 @@ function solveRope(sim, l) {
 }
 
 function step(sim, dt) {
-  const n = Math.max(1, Math.round(dt / SUB)); const h = dt / n; const g = sim.world.gravity;
+  let busy = 0; for (const b of sim.bodies) if (b.dof === 'free' && b.active && !b.asleep) busy++;
+  const n = Math.max(1, Math.round(dt / (busy > CROWD ? SUB * 1.6 : SUB))); const h = dt / n; const g = sim.world.gravity;
   let pairs = nearPairs(sim, dt); sim.dirty = false;
+  // only what is in play is stepped
+  let act = sim.bodies.filter((b) => b.active);
   const found = [];
   for (let s = 0; s < n; s++) {
     sim.t += h; sim.ticks++;
-    if (sim.ticks % 4 === 0) { signals(sim, h * 4); if (sim.dirty) { pairs = nearPairs(sim, dt); sim.dirty = false; } }
+    if (sim.ticks % 4 === 0) { signals(sim, h * 4); if (sim.dirty) { pairs = nearPairs(sim, dt); act = sim.bodies.filter((b) => b.active); sim.dirty = false; } }
     airStep(sim, h);
     // open and shut the gates
     for (const P of sim.parts.values()) {
@@ -643,7 +770,7 @@ function step(sim, dt) {
       b.vx = (x - b.x) / h; b.vy = (y - b.y) / h; b.x = x; b.y = y;
       if (from !== b.s) b.moved = true;
     }
-    for (const b of sim.bodies) { b.px = b.x; b.py = b.y; b.pa = b.a; b.ps = b.s; }
+    for (const b of act) { b.px = b.x; b.py = b.y; b.pa = b.a; b.ps = b.s; }
     // turning trains: weight and motors
     for (const t of sim.trains) {
       if (t.jam) continue;
@@ -652,14 +779,16 @@ function step(sim, dt) {
       for (const m of t.members) { if (m.comx || m.comy) { const c = Math.cos(m.a); const sn = Math.sin(m.a); torque += m.k * -(m.comx * c - m.comy * sn) * m.mass * g; } }
       q += (torque / t.I) * h;
       const work = t.motors.map((m) => ({ m, w: isModule(m.part.type) ? shaftWork(sim.parts.get(m.part.id)) : isMechanism(m.part.type) ? mechWork(sim.parts.get(m.part.id), sim) : null }));
+      // a cutter switched off, or throttled right back, lets its blade run down
+      for (const m of t.motors) if (m.part.type === 'saw' || m.part.type === 'chopper') { const P = sim.parts.get(m.part.id); work.find((x) => x.m === m).w = P.active ? { omega: ((m.part.p.speed * TAU) / 60) * P.level, torque: 9 } : { load: 4 }; }
       for (const { m, w } of work) if (w?.load) { const max = (w.load * Math.abs(m.k) * h) / t.I; q -= clamp(q, -max, max); }
       for (const { m, w } of work) if (w?.torque) { const max = (w.torque * Math.abs(m.k) * h) / t.I; q += clamp(w.omega / m.k - q, -max, max); }
       for (const m of t.motors) {
-        if (isModule(m.part.type) || isMechanism(m.part.type)) continue;
+        if (isModule(m.part.type) || isMechanism(m.part.type) || isCutter(m.part.type)) continue;
         const P = sim.parts.get(m.part.id); const p = m.part.p;
         const conveyor = m.part.type === 'conveyor';
-        const omega = !P.active ? 0 : conveyor ? -p.speed / m.radius : (p.speed * TAU) / 60;
-        const max = ((conveyor ? 12 : p.power * 0.5) * Math.abs(m.k) * h) / t.I;
+        const omega = !P.active ? 0 : (conveyor ? -p.speed / m.radius : (p.speed * TAU) / 60) * P.level;
+        const max = ((conveyor ? 12 : m.part.type === 'motor' ? p.power * 0.5 : 10) * Math.abs(m.k) * h) / t.I;
         q += clamp(omega / m.k - q, -max, max);
       }
       let damp = 0; for (const m of t.members) damp = Math.max(damp, m.damping || 0.1);
@@ -669,8 +798,8 @@ function step(sim, dt) {
     clutchStep(sim, h);
     drive(sim, h);
     const drag = 1 - sim.world.air * h;
-    for (const b of sim.bodies) {
-      if (!b.active || b.frozen) continue;
+    for (const b of act) {
+      if (!b.active || b.frozen || b.asleep) continue;
       if (b.dof === 'free') {
         b.vy -= g * h; b.vx *= drag; b.vy *= drag; b.w *= 1 - 0.35 * h;
         const v = Math.hypot(b.vx, b.vy); if (v > 25) { b.vx *= 25 / v; b.vy *= 25 / v; }
@@ -691,11 +820,11 @@ function step(sim, dt) {
     mechSolve(sim, turn, slideTo, log);
     found.length = 0;
     solveContacts(sim, pairs, h, found);
-    for (const b of sim.bodies) {
+    for (const b of act) {
       if (b.limit) { const t = b.a - b.a0; if (t < b.limit[0]) b.a = b.a0 + b.limit[0]; else if (t > b.limit[1]) b.a = b.a0 + b.limit[1]; }
     }
-    for (const b of sim.bodies) {
-      if (!b.active || b.frozen) continue;
+    for (const b of act) {
+      if (!b.active || b.frozen || b.asleep) continue;
       if (b.dof === 'free') { b.vx = (b.x - b.px) / h; b.vy = (b.y - b.py) / h; b.w = (b.a - b.pa) / h; } else if (b.dof === 'pin') b.w = (b.a - b.pa) / h; else if (b.dof === 'slide') b.vs = (b.s - b.ps) / h;
     }
     contactSpeeds(sim, found, h);
@@ -711,6 +840,13 @@ function step(sim, dt) {
       kick(A.body, nx * lam, ny * lam, rax, ray); kick(B.body, -nx * lam, -ny * lam, rbx, rby);
     }
     if (sim.grabbed) { const { b } = sim.grabbed; if (b.dof === 'free') { const f = 1 - 6 * h; b.vx *= f; b.vy *= f; b.w *= f; } }
+  }
+  // loose things that have lain still for a while go to sleep, so that a great heap costs very little
+  for (const b of sim.bodies) {
+    if (b.dof !== 'free' || !b.active) continue;
+    const resting = b.touch && !b.onBelt && !b.asleep && !b.frozen && !sim.tied.has(b.i) && sim.grabbed?.b !== b && Math.hypot(b.vx, b.vy) < 0.12 && Math.abs(b.w) < 0.5;
+    b.still = resting ? b.still + dt : 0; b.touch = false; b.onBelt = false;
+    if (b.still > 0.6) { b.asleep = true; b.vx = b.vy = b.w = 0; }
   }
   // rope pulleys roll with their rope, and loose things that leave the world are put away
   for (const l of sim.links) {
@@ -732,12 +868,13 @@ const world = (sim) => sim.world.width / 2;
 const r3 = (v) => Math.round(v * 1000) / 1000 || 0; // never -0, which a saved file would read back as 0
 const timers = (sim) => [...sim.parts.values()].filter((P) => CLOCKED.has(P.part.type));
 function snapshot(sim) {
-  const m = []; for (const b of sim.bodies) if (b.dof !== 'static' || b.spin) m.push(b.i, r3(b.x), r3(b.y), r3(b.a), r3(b.spin), b.active ? 1 + Number(b.stamped || 0) : 0, b.frozen ? 1 : 0, r3(b.s || 0));
+  const m = []; for (const b of sim.bodies) if ((b.dof !== 'static' || b.spin) && (!loose(b) || b.active)) m.push(b.i, r3(b.x), r3(b.y), r3(b.a), r3(b.spin), b.active ? 1 + Number(b.stamped || 0) : 0, b.frozen ? 1 : 0, r3(b.s || 0));
   const parts = []; for (const P of sim.parts.values()) parts.push((P.active ? 1 : 0) | (P.out ? 2 : 0) | (P.ring > 0 ? 4 : 0) | (P.sound ? 8 : 0) | (P.touching || P.press > 0 ? 16 : 0));
   return { t: r3(sim.t), m, air: sim.air.map((n) => r3(n.n / n.V)), parts, w: sim.wires.map((w) => (w.v ? 1 : 0)), c: timers(sim).map((P) => r3(P.clock)) };
 }
 function apply(sim, s) {
   sim.t = s.t;
+  for (const b of sim.bodies) if (loose(b)) b.active = false;
   for (let k = 0; k < s.m.length; k += 8) {
     const b = sim.bodies[s.m[k]]; if (!b) continue;
     [b.x, b.y, b.a, b.spin] = [s.m[k + 1], s.m[k + 2], s.m[k + 3], s.m[k + 4]]; b.active = Boolean(s.m[k + 5]); b.stamped = Math.max(0, s.m[k + 5] - 1); b.frozen = Boolean(s.m[k + 6]); b.s = s.m[k + 7];

@@ -1,5 +1,5 @@
 // The machine as it is drawn up: parts, connections and drawing. Everything saved or undone is this.
-import { PARTS, TOOTHED, MODULE, cleanProps, defaultsFor, describe } from './parts.js';
+import { PARTS, TOOTHED, MODULE, EMITTABLE, cleanProps, defaultsFor, describe } from './parts.js';
 import { MOD_W, MOD_H, isModule } from './modules.js';
 import { PINNABLE, MAX_PINS } from './route.js';
 import { BELT_STYLES, BELT_MARKS } from './belt.js';
@@ -79,11 +79,14 @@ const num = (v, d, lo = -1000, hi = 1000) => (Number.isFinite(v) ? clamp(v, lo, 
 
 export function addPart(doc, type, x, y, over = {}) {
   if (!PARTS[type] || doc.parts.length >= MAX_PARTS) return null;
-  const part = { id: over.id ?? freshId(doc, 'p'), type, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000, a: isModule(type) ? 0 : over.a ?? 0, layer: over.layer ?? 1, color: over.color ?? null, locked: false, p: cleanProps(type, { ...defaultsFor(type), ...over.p }) };
+  const part = { id: over.id ?? freshId(doc, 'p'), type, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000, a: isModule(type) ? 0 : over.a ?? 0, layer: over.layer ?? 1, support: over.support ?? 'auto', color: over.color ?? null, locked: false, p: cleanProps(type, { ...defaultsFor(type), ...over.p }) };
+  if (type === 'emitter' && over.tpl) part.tpl = cleanTemplate(over.tpl);
   doc.parts.push(part);
   return part;
 }
 export const partById = (doc, id) => doc.parts.find((q) => q.id === id) || null;
+/** A thing an emitter has been told to copy. */
+export function cleanTemplate(t) { return t && EMITTABLE.includes(t.type) ? { type: t.type, p: cleanProps(t.type, { ...t.p, held: false }), color: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : null } : null; }
 export const portsOf = (part) => describe(part).ports;
 const portDef = (doc, end) => { const part = partById(doc, end?.part); return part ? portsOf(part).find((q) => q.name === end.port) || null : null; };
 
@@ -266,7 +269,7 @@ export function cleanDoc(raw) {
   for (const q of Array.isArray(raw.parts) ? raw.parts.slice(0, MAX_PARTS) : []) {
     if (!q || !PARTS[q.type] || typeof q.id !== 'string' || ids.has(q.id)) continue;
     ids.add(q.id);
-    doc.parts.push({ id: q.id, type: q.type, x: num(q.x, 0, -100, 100), y: num(q.y, 1, -20, 100), a: isModule(q.type) ? 0 : num(q.a, 0, -360, 360), layer: [0, 1, 2].includes(q.layer) ? q.layer : 1, color: /^#[0-9a-f]{6}$/i.test(q.color) ? q.color : null, locked: Boolean(q.locked), p: cleanProps(q.type, q.p) });
+    doc.parts.push({ id: q.id, type: q.type, x: num(q.x, 0, -100, 100), y: num(q.y, 1, -20, 100), a: isModule(q.type) ? 0 : num(q.a, 0, -360, 360), layer: [0, 1, 2].includes(q.layer) ? q.layer : 1, support: ['auto', 'scaffold', 'wall', 'hung', 'off'].includes(q.support) ? q.support : 'auto', color: /^#[0-9a-f]{6}$/i.test(q.color) ? q.color : null, locked: Boolean(q.locked), p: cleanProps(q.type, q.p), ...(q.type === 'emitter' && cleanTemplate(q.tpl) ? { tpl: cleanTemplate(q.tpl) } : {}) });
   }
   for (const l of Array.isArray(raw.links) ? raw.links.slice(0, 600) : []) {
     if (!l || !LINKS[l.type] || typeof l.id !== 'string' || !l.a || !l.b) continue;

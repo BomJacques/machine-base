@@ -17,6 +17,9 @@ The aim: machinery that just runs. Connect modular equipment for different funct
 - **New components:** classic mechanisms, natural power, workshop modules and electricity.
 - **Cozy:** day, evening, night and a passing day with glowing lights; gentle workshop sounds; a cat, a tinkerer and decor.
 - **Drive wheels** on modules can be moved, sized and tucked behind; **see-through casings** so that machines can be stacked.
+- **Items tab:** things heap up and stay; emitters for any thing; throttle lever; four cutters and a Chopper module that slice for real.
+- **Automatic supports:** scaffolding, wall brackets and hangers that fit themselves to the machines.
+- **Art parts list** (ART-PARTS.md).
 
 ## Next phase
 
@@ -25,9 +28,8 @@ The direction: a cozy machine game for all ages. Free play: no lessons, scores o
 1. **Play it and listen:** tune sounds, light and the workshop after a real iPad session.
 2. **Belts and connectors, further:** tensioner and idler wheels that really guide a belt; styles for pipes, ropes and wires; tidier wires.
 3. **Parts remade in Blender**, kept light enough for the browser. Only after the working version has been seen and approved; nothing is replaced before then.
-   - Needs a Blender connection (MCP) that the session doing it can reach; none was available while this was built.
-   - Likely route: model each part, render it flat-on to small transparent sprites, one set per depth if needed, and draw those instead of the line art. Physics shapes stay as they are.
-   - Agree a size budget first, for example under 1 to 2 MB inside the one HTML file.
+   - Part list, routes and size budget: ART-PARTS.md. First a trial of one module (Blender) and one object (SVG).
+   - Blender 5.2 with its MCP add-on and Illustrator are installed; the add-on still has to be connected to Claude.
    - Keep the drawn versions for the Ink and Blueprint looks.
 
 ## Ideas
@@ -42,6 +44,8 @@ The direction: a cozy machine game for all ages. Free play: no lessons, scores o
 ## Known limits
 
 - Two dimensions, seen from the side.
+- A big heap with the cutters busy is the heaviest thing the machine does (about 20 ms a frame on this desktop computer; not measured on an iPad).
+- Supports are drawn only: they do not carry or block anything, and do not steer round belts, pipes or moving parts.
 - Modules are one size and cannot be turned.
 - A worm can be turned backwards by its cog, which a real one resists. Water wheels need no water supply.
 - Belts and pipes do not collide with anything. Pins shape belts, pipes and wires only to the eye; they truly guide ropes.

@@ -9,12 +9,16 @@ import { routePoints, beltRuns } from './route.js';
 import { BELT_WIDTH, beltLoop, alongLoop, beltTravel } from './belt.js';
 import { mechArt } from './mechdraw.js';
 import { decorArt, paintLight } from './cozy.js';
+import { OBJECTS, OBJECT_COLOURS } from './items.js';
+import { itemArt, drawThing, drawItems } from './itemdraw.js';
+import { planSupports } from './supports.js';
+import { drawSupports } from './supportdraw.js';
 
-export const LOOK_DEFAULTS = Object.freeze({ style: 'workshop', line: 1.6, grid: true, shadow: true, effects: true, pipes: true, wires: true, labels: false, haze: true, mains: 1, network: false, light: 'day', casing: 'clear', paper: null });
+export const LOOK_DEFAULTS = Object.freeze({ style: 'workshop', line: 1.6, grid: true, shadow: true, effects: true, pipes: true, wires: true, labels: false, haze: true, mains: 1, network: false, light: 'day', casing: 'clear', support: 'auto', supportStyle: 'mixed', supportLoose: false, paper: null });
 export const STYLES = [['workshop', 'Workshop'], ['blueprint', 'Blueprint'], ['ink', 'Ink'], ['night', 'Night shift'], ['silhouette', 'Silhouette']];
 
 const BASE = { steel: '#8f9bab', brass: '#d3a03c', copper: '#c8703f', iron: '#5d6572', wood: '#b98a55', rubber: '#d4574e', cork: '#dcb583', paint: '#3f8f83', red: '#cf4a3c', cream: '#efe6cf', hose: '#4a4f57', belt: '#3b3b40', rope: '#a58455' };
-const PART_COLOR = { m_mill: 'cream', m_saw: 'cream', m_bottler: 'cream', m_lift: 'cream', m_pump: 'cream', m_dynamo: 'cream', rack: 'steel', worm: 'brass', ratchet: 'copper', geneva: 'copper', escapement: 'wood', waterwheel: 'wood', windmill: 'cream', handcrank: 'copper', clockwork: 'brass', switch: 'wood', battery: 'paint', lantern: 'iron', kettle: 'copper', rug: 'red', m_boiler: 'cream', m_engine: 'cream', m_motor: 'cream', m_furnace: 'cream', m_flywheel: 'cream', m_gearbox: 'cream', m_cogs: 'cream', m_compressor: 'cream', m_pistons: 'cream', m_whistle: 'cream', m_gauges: 'cream', m_hopper: 'cream', m_belt: 'cream', m_press: 'cream', cog: 'brass', motor: 'paint', pulley: 'steel', crank: 'copper', cam: 'copper', paddle: 'wood', lever: 'wood', hammer: 'iron', slider: 'steel', compressor: 'paint', tank: 'red', valve: 'brass', piston: 'steel', bellows: 'wood', nozzle: 'copper', whistle: 'brass', gauge: 'cream', plank: 'wood', block: 'iron', funnel: 'steel', peg: 'iron', gate: 'red', conveyor: 'iron', ball: 'wood', box: 'wood', domino: 'cream', weight: 'iron', feeder: 'paint', pad: 'red', button: 'iron', sensor: 'iron', timer: 'cream', lamp: 'cream', bell: 'brass', label: 'cream' };
+const PART_COLOR = { emitter: 'paint', wire: 'iron', saw: 'steel', chopper: 'copper', guillotine: 'wood', throttle: 'wood', m_chopper: 'cream', m_mill: 'cream', m_saw: 'cream', m_bottler: 'cream', m_lift: 'cream', m_pump: 'cream', m_dynamo: 'cream', rack: 'steel', worm: 'brass', ratchet: 'copper', geneva: 'copper', escapement: 'wood', waterwheel: 'wood', windmill: 'cream', handcrank: 'copper', clockwork: 'brass', switch: 'wood', battery: 'paint', lantern: 'iron', kettle: 'copper', rug: 'red', m_boiler: 'cream', m_engine: 'cream', m_motor: 'cream', m_furnace: 'cream', m_flywheel: 'cream', m_gearbox: 'cream', m_cogs: 'cream', m_compressor: 'cream', m_pistons: 'cream', m_whistle: 'cream', m_gauges: 'cream', m_hopper: 'cream', m_belt: 'cream', m_press: 'cream', cog: 'brass', motor: 'paint', pulley: 'steel', crank: 'copper', cam: 'copper', paddle: 'wood', lever: 'wood', hammer: 'iron', slider: 'steel', compressor: 'paint', tank: 'red', valve: 'brass', piston: 'steel', bellows: 'wood', nozzle: 'copper', whistle: 'brass', gauge: 'cream', plank: 'wood', block: 'iron', funnel: 'steel', peg: 'iron', gate: 'red', conveyor: 'iron', ball: 'wood', box: 'wood', domino: 'cream', weight: 'iron', feeder: 'paint', pad: 'red', button: 'iron', sensor: 'iron', timer: 'cream', lamp: 'cream', bell: 'brass', label: 'cream' };
 const LAMPS = { amber: '#ffbb33', red: '#ff5544', green: '#4fdc70', blue: '#55a8ff' };
 
 export function palette(look) {
@@ -172,10 +176,6 @@ const ART = {
   weight(p, s, { at, color }) { const b = s.bodies.main; const size = s.def.bodies[0].size; at(b, () => { p.ctx.beginPath(); p.ctx.arc(0, size * 0.75, 0.065, 0, Math.PI); p.finish(null, p.pal.line, p.lw * 1.6); p.shape(b.shapes[0].v, p.fill(color)); p.text(`${s.part.p.mass}`, 0, -0.01, size * 0.62, p.look.style === 'ink' || p.look.style === 'blueprint' ? p.pal.line : '#fff'); }); },
   feeder(p, s, { at, home, color }) {
     home(() => p.shape([[-0.35, 0.62], [0.35, 0.62], [0.35, 0.34], [0.2, 0.22], [-0.2, 0.22], [-0.35, 0.34]], p.fill(color)));
-    for (const b of Object.values(s.bodies)) {
-      if (!b.spawn || !b.active) continue;
-      at(b, () => { const r = s.part.p.radius; p.disc(0, 0, r, p.fill(BASE[s.part.p.material])); p.line(-r * 0.62, 0, r * 0.62, 0, p.pal.line, p.lw * 0.7); });
-    }
   },
   pad(p, s, { home, color }) { home(() => { const w = s.part.p.width; p.rect(0, -0.07, w * 0.8, 0.07, p.fill(BASE.iron)); p.rect(0, s.out ? -0.025 : 0, w, 0.1, p.fill(s.out ? '#4fbf6a' : color), 0.03); }); },
   button(p, s, { home, color }) { home(() => { p.rect(0, s.touching ? 0.04 : 0.08, 0.14, 0.12, p.fill(BASE.steel)); p.rect(0, s.touching ? 0.1 : 0.15, 0.28, 0.11, p.fill(s.out ? '#4fbf6a' : BASE.red), 0.05); p.rect(0, -0.05, 0.4, 0.14, p.fill(color), 0.03); }); },
@@ -203,13 +203,14 @@ const ART = {
 };
 
 const MODULE_ART = moduleArt(gearPath);
-Object.assign(ART, MODULE_ART, mechArt(gearPath), decorArt());
+Object.assign(ART, MODULE_ART, mechArt(gearPath), decorArt(), itemArt());
+for (const type of Object.keys(OBJECTS)) ART[type] = (p, s, { at, color }) => { const b = s.bodies.main; at(b, () => drawThing(p, b.shapes, type, color)); };
 
 // within one depth layer, back to front
-const LAYER = { window: -1, shelf: -0.5, rug: -0.2, ...Object.fromEntries(Object.keys(MODULE_ART).map((k) => [k, 0.5])), waterwheel: 3, windmill: 3, escapement: 3, rack: 3.5, geneva: 4, worm: 4, ratchet: 4, clutch: 4, handcrank: 4, clockwork: 4, battery: 5, switch: 5, bulbs: 8.5, plant: 8, lantern: 8, kettle: 8, cat: 8.8, tinkerer: 8.8, label: 0, sensor: 1, conveyor: 2, funnel: 2, bellows: 2, slider: 3, cog: 4, pulley: 4, crank: 4, motor: 4, compressor: 5, tank: 5, valve: 5, gauge: 5, whistle: 5, nozzle: 5, timer: 5, lamp: 5, bell: 5, button: 5, pad: 5, cam: 6, paddle: 6, piston: 6, plank: 7, block: 7, peg: 7, gate: 7, hammer: 8, lever: 8, feeder: 9, box: 10, domino: 10, weight: 10, ball: 11 };
+const LAYER = { ...Object.fromEntries(Object.keys(OBJECTS).map((k) => [k, 10])), emitter: 9.5, throttle: 5, wire: 8.5, saw: 8.2, chopper: 8.2, guillotine: 8.3, window: -1, shelf: -0.5, rug: -0.2, ...Object.fromEntries(Object.keys(MODULE_ART).map((k) => [k, 0.5])), waterwheel: 3, windmill: 3, escapement: 3, rack: 3.5, geneva: 4, worm: 4, ratchet: 4, clutch: 4, handcrank: 4, clockwork: 4, battery: 5, switch: 5, bulbs: 8.5, plant: 8, lantern: 8, kettle: 8, cat: 8.8, tinkerer: 8.8, label: 0, sensor: 1, conveyor: 2, funnel: 2, bellows: 2, slider: 3, cog: 4, pulley: 4, crank: 4, motor: 4, compressor: 5, tank: 5, valve: 5, gauge: 5, whistle: 5, nozzle: 5, timer: 5, lamp: 5, bell: 5, button: 5, pad: 5, cam: 6, paddle: 6, piston: 6, plank: 7, block: 7, peg: 7, gate: 7, hammer: 8, lever: 8, feeder: 9, box: 10, domino: 10, weight: 10, ball: 11 };
 
 function partState(sim, part) { const P = sim.parts.get(part.id); return P ? { part, def: P.def, bodies: P.bodies, active: P.active, out: P.out, ring: P.ring, sound: P.sound, touching: P.touching || P.press > 0, clock: P.clock, P } : null; }
-export const colorOf = (part) => part.color || BASE[part.p.material] || BASE[PART_COLOR[part.type]] || BASE.steel;
+export const colorOf = (part) => part.color || BASE[part.p.material] || OBJECT_COLOURS[OBJECTS[part.type] ? part.type : ''] || BASE[PART_COLOR[part.type]] || BASE.steel;
 
 function endBody(sim, end) { return sim.portAt(end)?.body || null; }
 const layerOf = (part) => part.layer ?? 1;
@@ -488,6 +489,8 @@ export function drawMachine(ctx, sim, opts, W, H) {
   const parts = sim.doc.parts.slice().sort((a, b) => layerOf(a) - layerOf(b) || (LAYER[a.type] ?? 5) - (LAYER[b.type] ?? 5));
   const drawPart = (part, shadow) => {
     const s = partState(sim, part); if (!s) return;
+    // a loose thing that has been sliced up is gone: its pieces are drawn with the other pieces
+    if (s.bodies.main?.dof === 'free' && !s.bodies.main.active) return;
     const color = colorOf(part);
     const home = (fn) => { ctx.save(); ctx.translate(part.x, part.y); ctx.rotate(rad(part.a || 0)); fn(); ctx.restore(); };
     const at = (b, fn, extra = 0) => { ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a + extra); fn(); ctx.restore(); };
@@ -497,6 +500,8 @@ export function drawMachine(ctx, sim, opts, W, H) {
     if (sim.jammed.has(part.id) && !shadow) home(() => { p.disc(0, 0, 0.2, 'rgba(207,74,60,.9)', null); p.text('JAM', 0, 0, 0.17, '#fff', 800); });
   };
   const shadows = look.shadow && !pal.flat && look.style !== 'blueprint' && look.style !== 'ink' && !opts.transparent;
+  // what holds things up fits itself to where they stand
+  const plan = planSupports(sim.doc.parts, sim.world, look);
   for (const layer of [0, 1, 2]) {
     const here = parts.filter((q) => layerOf(q) === layer);
     // what lies further back is veiled with the paper, so that it reads as further away
@@ -507,20 +512,25 @@ export function drawMachine(ctx, sim, opts, W, H) {
       for (const part of here) if (part.type !== 'sensor' && part.type !== 'lamp') drawPart(part, 'rgba(30,22,10,.16)');
       ctx.restore();
     }
-    let beltsDrawn = false; let linksDrawn = false; let oreDrawn = false; let behindDrawn = false;
+    let beltsDrawn = false; let linksDrawn = false; let oreDrawn = false; let behindDrawn = false; let held = false; let itemsDrawn = false;
     const links = () => { if (look.pipes) drawPipes(p, sim, layer); drawRopesRodsSprings(p, sim, layer); linksDrawn = true; };
     for (const part of here) {
       const order = LAYER[part.type] ?? 5;
+      // supports stand in front of the windows and behind signs, shelves and every machine
+      if (!held && order > -1) { drawSupports(p, plan, layer); held = true; }
       if (!behindDrawn && order >= 0.5) { drawBehind(p, sim, layer); behindDrawn = true; }
       if (!oreDrawn && order > 0.5) { drawOre(p, sim, layer); oreDrawn = true; }
       if (!beltsDrawn && order > 4) { drawBelts(p, sim, layer); beltsDrawn = true; }
       if (!linksDrawn && order >= 9) links();
+      if (!itemsDrawn && order >= 8) { drawItems(p, sim, layer); itemsDrawn = true; }
       drawPart(part);
     }
+    if (!held) drawSupports(p, plan, layer);
     if (!behindDrawn) drawBehind(p, sim, layer);
     if (!oreDrawn) drawOre(p, sim, layer);
     if (!beltsDrawn) drawBelts(p, sim, layer);
     if (!linksDrawn) links();
+    if (!itemsDrawn) drawItems(p, sim, layer);
     drawInk(p, sim, layer);
   }
   if (look.wires) drawWires(p, sim);
@@ -539,7 +549,7 @@ export function hitDistance(sim, part, x, y, margin) {
   let best = null;
   const take = (d) => { if (best == null || d < best) best = d; };
   for (const b of Object.values(P.bodies)) {
-    if (!b.active) continue;
+    if (!b.active || b.spawn) continue;
     for (const s of worldShapes(b)) {
       if (s.r != null) { const d = Math.hypot(x - s.x, y - s.y) - s.r; if (d <= margin) take(Math.max(0, d)); } else {
         let inside = true; let near = Infinity;

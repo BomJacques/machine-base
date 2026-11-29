@@ -8,6 +8,7 @@ import { circle, box, poly, convexHull, TAU, rad } from './geom.js';
 import { MODULES } from './modules.js';
 import { MECHANISMS } from './mechanisms.js';
 import { DECOR } from './cozy.js';
+import { OBJECTS, CUTTERS } from './items.js';
 
 export const MODULE = 0.03; // pitch radius of a cog is teeth times this
 
@@ -19,6 +20,8 @@ const WHEN = pick('when', 'When wired', 'on', [['on', 'Runs while on'], ['off', 
 const HELD = flag('held', 'Held until triggered', false, 'It hangs where you put it until a wire switches on (or you tap it while running).');
 
 export const GROUPS = [['mpower', 'Engine modules: power'], ['mdrive', 'Engine modules: drive'], ['mair', 'Engine modules: air and steam'], ['mstuff', 'Engine modules: material'], ['mwork', 'Engine modules: workshop'], ['mech', 'Classic mechanisms'], ['nature', 'Natural power'], ['elec', 'Electricity'], ['drive', 'Loose cogs and drive'], ['linkage', 'Loose levers and rails'], ['air', 'Loose pneumatics']];
+/** Where things come from and what slices them. */
+export const ITEM_GROUPS = [['emit', 'Emitters and controls'], ['cut', 'Cutting machines']];
 /** Things that keep you company. */
 export const DECOR_GROUPS = [['decor', 'Company and decor']];
 /** The chain-reaction toys, kept to one side. */
@@ -231,11 +234,11 @@ export const PARTS = {
     },
   },
   feeder: {
-    label: 'Ball dropper', group: 'loose', hint: 'Drops a ball every so often, or once for each pulse on its wire.',
-    props: [num('interval', 'Every', 2, 0.3, 20, 0.1, 's', 'Used when nothing is wired to it.'), num('count', 'Balls in the loop', 6, 1, 16, 1, '', 'When they are all out, the oldest comes back.'), num('radius', 'Ball size', 0.16, 0.06, 0.4), MATERIAL, solid(false)],
+    label: 'Ball dropper', group: 'loose', hint: 'Drops a ball every so often, or once for each pulse on its wire. The balls stay where they land.',
+    props: [num('interval', 'Every', 2, 0.15, 20, 0.05, 's', 'Used when nothing is wired to it.'), num('count', 'Keep up to', 40, 1, 150, 1), pick('full', 'When full', 'stop', [['stop', 'Stop'], ['reuse', 'Reuse the oldest']]), num('radius', 'Ball size', 0.16, 0.06, 0.4), MATERIAL, solid(false)],
     make(p) {
       const mt = MATERIALS[p.material]; const bodies = [body('main', 'static', [box(0, 0.42, 0.7, 0.4)], { solid: p.solid })];
-      for (let i = 0; i < p.count; i++) bodies.push(body(`ball${i}`, 'free', [circle(0, 0, p.radius)], { ...mt, spawn: true }));
+      for (let i = 0; i < p.count; i++) bodies.push(body(`ball${i}`, 'free', [circle(0, 0, p.radius)], { ...mt, spawn: true, item: { type: 'ball', p: { material: p.material, radius: p.radius }, color: null } }));
       return { bodies, ports: [port('in', 'in', -0.5, 0.42, null, 'drop one')], air: [] };
     },
   },
@@ -277,11 +280,29 @@ export const PARTS = {
   },
 };
 
-Object.assign(PARTS, MODULES, MECHANISMS, DECOR);
+Object.assign(PARTS, MODULES, MECHANISMS, DECOR, OBJECTS, CUTTERS);
+
+/** What an emitter can be set to make from its list. */
+export const EMITTABLE = ['ball', 'box', 'domino', 'weight', ...Object.keys(OBJECTS)];
+/** The thing a particular emitter makes: one copied from a part, or else the kind chosen in its list. */
+export function templateOf(part, p = part.p) { return part?.tpl && EMITTABLE.includes(part.tpl.type) ? part.tpl : { type: p.emits, p: {}, color: null }; }
+const scaled = (shapes, k) => shapes.map((s) => (s.r != null ? { r: s.r * k, x: s.x * k, y: s.y * k } : { v: s.v.map(([x, y]) => [x * k, y * k]) }));
+PARTS.emitter = {
+  label: 'Emitter', group: 'emit', hint: 'Makes things, one after another, and throws them out of its mouth. Turn it to aim.',
+  props: [pick('emits', 'Makes', 'ball', EMITTABLE.map((t) => [t, PARTS[t].label])), num('every', 'Every', 1, 0.15, 10, 0.05, 's', 'Used when no pulse is wired to it. A throttle lever speeds it up or slows it down.'), num('scale', 'Size', 1, 0.3, 2, 0.05, '×'), num('keep', 'Keep up to', 60, 1, 200, 1), pick('full', 'When full', 'stop', [['stop', 'Stop'], ['reuse', 'Reuse the oldest']]), num('speed', 'Throw', 1.5, 0, 10, 0.1), num('spread', 'Scatter', 0.3, 0, 1, 0.05), WHEN, solid(false)],
+  make(p, part) {
+    const t = templateOf(part, p);
+    const source = PARTS[t.type].make({ ...defaultsFor(t.type), ...t.p, held: false }).bodies[0];
+    const shapes = scaled(source.shapes, p.scale); const item = { type: t.type, p: { ...defaultsFor(t.type), ...t.p }, color: t.color || null };
+    const bodies = [body('main', 'static', [box(0, 0.22, 0.8, 0.5)], { solid: p.solid })];
+    for (let i = 0; i < p.keep; i++) bodies.push(body(`item${i}`, 'free', shapes, { density: source.density, fric: source.fric, rest: source.rest, solid: true, spawn: true, item }));
+    return { bodies, ports: [port('in', 'in', -0.54, 0.34, null, 'switch')], air: [] };
+  },
+};
 
 export const PART_TYPES = Object.keys(PARTS);
 /** Parts that answer a wire. */
-export const RECEIVERS = new Set(['motor', 'compressor', 'conveyor', 'valve', 'gate', 'feeder', 'lamp', 'bell', 'timer', 'hammer', 'ball', 'box', 'domino', 'weight', 'm_motor', 'm_engine', 'm_whistle', 'm_hopper', 'clutch', 'waterwheel', 'bulbs', 'lantern']);
+export const RECEIVERS = new Set(['motor', 'compressor', 'conveyor', 'valve', 'gate', 'feeder', 'lamp', 'bell', 'timer', 'hammer', 'ball', 'box', 'domino', 'weight', 'm_motor', 'm_engine', 'm_whistle', 'm_hopper', 'clutch', 'waterwheel', 'bulbs', 'lantern', 'emitter', 'saw', 'chopper', 'guillotine', 'wire']);
 /** Wheels that belts, shafts and cogs join. */
 export const TOOTHED = new Set(['cog', 'motor']);
 
@@ -302,7 +323,7 @@ export function cleanProps(type, raw = {}) {
 
 /** The make() description of a placed part. Its Solid switch covers every piece of it but a hidden roller and the balls it drops. */
 export function describe(part) {
-  const m = PARTS[part.type].make(part.p);
+  const m = PARTS[part.type].make(part.p, part);
   if (part.p.solid != null) for (const b of m.bodies) if (b.key !== 'roller' && !b.spawn) b.solid = part.p.solid;
   return m;
 }

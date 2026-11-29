@@ -10,12 +10,13 @@ Machine Base is a fork of Vehicle Base. It keeps the screen layout, menus, undo,
 
 Open `MachineBase.html` in a browser (Safari, Chrome, Edge). It starts in the **Tinkerer’s workshop** in evening light: press **Run**.
 
-## Three places to build from
+## Four places to build from
 
 | Tab | What it is |
 |---|---|
 | **Engine** | A machine that keeps running: modules that bolt together, mechanisms, wind and water, electricity, loose cogs and pneumatics. |
 | **Goldberg** | The chain-reaction builder: ramps, balls, dominoes, switches and their connections. |
+| **Items** | Emitters and the throttle lever, cutting machines, and things to drop: crates, stones, axes, logs, barrels and more. |
 | **Cozy** | Time of day, sound and volume, and company: a cat, a tinkerer, plants, windows, a kettle, shelves, rugs and lanterns. |
 
 All build on the same stage, so pieces from any of them can be mixed.
@@ -45,6 +46,7 @@ All are one size. Push two together, side by side or one on the other, and three
 | Bottling line | Bottles | Shaft |
 | Bucket lift | Carries things to the belt of the module above | Shaft |
 | Water pump | A full tank and a fountain | Shaft |
+| Chopper | Chops what its belt carries | Shaft |
 | Dynamo | Electricity on a wire | Shaft |
 
 Where stacked modules would turn one shaft at two speeds (above a gearbox, say), that upright joint is left out of gear rather than jamming; the Run tab says how many.
@@ -67,12 +69,37 @@ Where stacked modules would turn one shaft at two speeds (above a gearbox, say),
 | Run | **Run**, **Pause**, **Reset**. While running, drag loose things and tap switches, motors, engines and valves. |
 | Record and export | As before: arm record or **Make a take now**, scrub the timeline, export PNG frames, MP4, contact sheet, stills, files. |
 
+## Heaps, emitters and cutting
+
+| Thing | What it does |
+|---|---|
+| **Heaps** | Loose things stay where they land and pile up. Settled ones doze to save effort and wake when knocked, or when what they rest on moves. **Sweep up** clears them. |
+| **Emitter** | Makes any thing, over and over. Pick one from its list, or select a thing in your machine and tap **Emit copies of this** to copy its size and colour. Set how often, size, throw, scatter, how many to keep, and **Stop** or **Reuse the oldest** when full. |
+| **Throttle lever** | Drag the knob, even while running. Wire it to emitters, droppers, hoppers, motors, engines, belts or cutters: left is stopped, right is fastest. **Add a throttle** does the wiring. |
+| **Things** | Ball, crate, domino, weight, triangle, hexagon, star, stone block, board, axe, log, barrel, anvil, cheese wedge, loose cog, bottle. |
+| **Cutters** | Slicing wire, spinning saw, knife wheel, guillotine, and the Chopper module. Pieces are real shapes that fall, pile up and can be cut again until they are too small. |
+
+Limits, to keep it quick: 260 loose things and 110 cut pieces at once. Past 110 pieces the oldest go.
+
+## Supports
+
+Machines with nothing under them build their own supports, which grow with their width, height and load.
+
+| Kind | When **Automatic** picks it |
+|---|---|
+| **Scaffold** | Otherwise. It goes down to the floor or the unit below, with braces, decks, rails and a ladder when tall, in timber, iron lattice or steel. |
+| **Bolted to wall** | Close beside a side wall. Asked for elsewhere, it uses the back wall. |
+| **Hung** | High under the roof: chains or rods from a girder or from a machine above. |
+
+Choose for all in **Look → Supports** (or **None**), or per part in the Part tab. Modules are held by default; tick **Loose machines too** for motors, saws, emitters, ramps and the like. Supports are scenery: nothing collides with them. They keep clear of machines on their own depth, changing kind if there is no room; pipes, belts and things that move may still pass across them.
+
 ## Loose parts
 
 | Group | Parts |
 |---|---|
 | Classic mechanisms | Rack and pinion, worm drive, ratchet, Geneva drive, clutch, pendulum clock |
 | Natural power | Water wheel, windmill, hand crank, clockwork spring |
+| Cutting and emitting | Emitter, throttle lever, slicing wire, spinning saw, knife wheel, guillotine |
 | Electricity | Knife switch, battery, string of lights (with the dynamo module and the lamp) |
 | Company and decor | Cat, tinkerer, pot plant, window, kettle, shelf, rug, lantern |
 | Cogs and drive | Cog, motor, pulley, crank wheel, cam, paddle wheel |
@@ -133,6 +160,8 @@ npm run package
 | `modules.js`, `moddraw.js` | The engine modules: what they do and how they look |
 | `mechanisms.js`, `mechdraw.js` | Mechanisms, natural power and electricity |
 | `cozy.js`, `sound.js` | Decor and the light of the day; workshop sounds |
+| `items.js`, `itemdraw.js` | Things, slicing, cutters and the throttle |
+| `supports.js`, `supportdraw.js` | Scaffolding, wall brackets and hangers |
 | `route.js`, `belt.js`, `network.js` | The shape of connections and their pins; belt styles; auto connect |
 | `collide.js`, `geom.js` | Where shapes overlap, and the small geometry |
 | `doc.js` | The machine as drawn: adding, connecting, snapping, cleaning opened files |
@@ -141,6 +170,10 @@ npm run package
 | `take.js`, `export.js` | Recording and export |
 | `app.js`, `app.css` | The screen |
 | `menu.js`, `icons.js`, `history.js`, `lib/` | Carried over from Vehicle Base |
+
+## Art
+
+[ART-PARTS.md](ART-PARTS.md) lists every part that could be remade in Blender or Illustrator. Nothing has been replaced yet.
 
 ## Not tested
 

@@ -38,6 +38,7 @@ export function createSound() {
     clink: () => { tone(1240, 0.12, { type: 'triangle', vol: 0.045 }); tone(1870, 0.09, { vol: 0.025, at: 0.01 }); },
     burn: () => puff(180, 0.5, 0.18, 0.6),
     thud: () => tone(150, 0.1, { to: 70, vol: 0.06 }),
+    chop: () => { puff(2600, 0.09, 0.14, 1.5); tone(220, 0.08, { to: 90, vol: 0.05 }); },
     purr: () => { for (let i = 0; i < 14; i++) tone(62, 0.07, { type: 'sawtooth', vol: 0.035, at: i * 0.075 }); },
   };
   return {
@@ -57,6 +58,7 @@ export function soundOf(part, what) {
   if (what === 'stamp') return ['clink'];
   if (what === 'burn') return ['burn'];
   if (what === 'purr') return ['purr'];
+  if (what === 'chop') return ['chop'];
   if (what === 'click') return ['click'];
   if (what === 'drop') return ['thud'];
   if (what === 'release' || what === 'on') return ['click'];

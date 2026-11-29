@@ -60,7 +60,7 @@ test('a wire can stop a motor, flip it, or latch it', () => {
 });
 
 test('a ball dropper drops on its clock and brings the oldest ball back when all are out', () => {
-  const t = bench(); const f = t.add('feeder', 0, 4, { interval: 0.5, count: 3 }); const sim = run(t.sim(), 4);
+  const t = bench(); const f = t.add('feeder', 0, 4, { interval: 0.5, count: 3, full: 'reuse' }); const sim = run(t.sim(), 4);
   assert.equal(times(sim, t.doc, 'feeder', 'drop'), 8); assert.equal(Object.values(sim.parts.get(f.id).bodies).filter((b) => b.spawn && b.active).length, 3);
 });
 

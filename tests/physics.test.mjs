@@ -116,7 +116,7 @@ test('turning Solid off lets things pass through any part', async () => {
   const { PARTS } = await import('../src/parts.js');
   for (const [type, def] of Object.entries(PARTS)) {
     if (!def.props.some((d) => d.k === 'solid')) continue;
-    for (const solid of [true, false]) { const t = bench(); const q = t.add(type, 0, 3, { solid }); const sim = t.sim(); for (const [key, b] of Object.entries(sim.parts.get(q.id).bodies)) if (key !== 'roller' && !key.startsWith('ball')) assert.equal(b.solid, solid, `${type} ${key}`); }
+    for (const solid of [true, false]) { const t = bench(); const q = t.add(type, 0, 3, { solid }); const sim = t.sim(); for (const [key, b] of Object.entries(sim.parts.get(q.id).bodies)) if (key !== 'roller' && !key.startsWith('ball') && !key.startsWith('item')) assert.equal(b.solid, solid, `${type} ${key}`); }
   }
 });
 

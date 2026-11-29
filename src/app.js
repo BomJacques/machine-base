@@ -1,10 +1,12 @@
 // Machine Base: draw up a machine, connect it, run it, record it, export it.
 // The screen is the layout of Walk Base and Vehicle Base: a stage, a tabbed inspector and a timeline.
-import { PARTS, GROUPS, EXTRA_GROUPS, DECOR_GROUPS, MODULE, describe, cleanProps } from './parts.js';
+import { PARTS, GROUPS, EXTRA_GROUPS, DECOR_GROUPS, ITEM_GROUPS, EMITTABLE, MODULE, templateOf, describe, cleanProps } from './parts.js';
+import { leverKnob, leverLevel } from './items.js';
+import { SUPPORT_MODES, SUPPORT_CHOICES, SUPPORT_STYLES, supportable } from './supports.js';
 import { LIGHTS } from './cozy.js';
 import { createSound, soundOf } from './sound.js';
 import { isModule, couplings, DRIVE_PROPS, CASINGS } from './modules.js';
-import { newDoc, addPart, addLink, partById, portsOf, removeParts, copyParts, pasteParts, addStroke, snapPart, dominoRow, nextSlot, pruneLinks, cleanDoc, fitRail, autoLink, linkFits, LINKS, LINK_TYPES, MAX_PARTS } from './doc.js';
+import { newDoc, addPart, addLink, partById, cleanTemplate, portsOf, removeParts, copyParts, pasteParts, addStroke, snapPart, dominoRow, nextSlot, pruneLinks, cleanDoc, fitRail, autoLink, linkFits, LINKS, LINK_TYPES, MAX_PARTS } from './doc.js';
 import { createSim, worldShapes, ropePathOrder, WORLD_DEFAULTS } from './sim.js';
 import { PINNABLE, MAX_PINS, snapPin } from './route.js';
 import { autoConnect, removeAuto, pairKey } from './network.js';
@@ -13,14 +15,14 @@ import { BELT_PRESETS } from './belt.js';
 import { EXAMPLES, exampleById } from './examples.js';
 import { newTake, recordFrame, makeTake, viewerFor, cleanTake, plainTake, MAX_SECONDS, FPS_CHOICES } from './take.js';
 import { EXPORT_DEFAULTS, SIZES, exportPngZip, exportMp4, videoSupport, contactSheet, renderFrame, toBlob, deliver, frameList, sizeOf, slug } from './export.js';
-import { place, unplace, rad, clamp } from './geom.js';
+import { place, unplace, rad, clamp, inShape } from './geom.js';
 import { History } from './history.js';
 import { menuButton, closeMenus, openMenuAt } from './menu.js';
 import { icon } from './icons.js';
 
 const SESSION_KEY = 'machinebase.session';
 const LAYOUT_KEY = 'machinebase.layout';
-const TABS = ['Engine', 'Goldberg', 'Cozy', 'Part', 'Links', 'Run', 'Look', 'Draw', 'Export'];
+const TABS = ['Engine', 'Goldberg', 'Items', 'Cozy', 'Part', 'Links', 'Run', 'Look', 'Draw', 'Export'];
 const LAYERS = [['0', 'Back'], ['1', 'Middle'], ['2', 'Front']];
 const SPEEDS = [0.25, 0.5, 1, 2];
 const INKS = ['#1c1c20', '#ffffff', '#cf4a3c', '#e7a91f', '#3f8f83', '#2b67e8'];
@@ -152,6 +154,9 @@ function adopt(raw) {
   if (Number.isFinite(raw.volume)) S.volume = clamp(raw.volume, 0, 1);
   if (LIGHTS.some(([k]) => k === look.light)) S.look.light = look.light;
   if (CASINGS.some(([k]) => k !== 'auto' && k === look.casing)) S.look.casing = look.casing;
+  if (SUPPORT_MODES.some(([k]) => k === look.support)) S.look.support = look.support;
+  if (SUPPORT_STYLES.some(([k]) => k === look.supportStyle)) S.look.supportStyle = look.supportStyle;
+  if (typeof look.supportLoose === 'boolean') S.look.supportLoose = look.supportLoose;
   S.take = cleanTake(raw.take); S.viewer = null; S.frame = 0;
   return true;
 }
@@ -317,7 +322,7 @@ function paintChip() {
 function boundsOf(sim, part) {
   const P = sim.parts.get(part.id); if (!P) return null;
   let b = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const body of Object.values(P.bodies)) { if (!body.active || (body.spawn && isModule(part.type))) continue; worldShapes(body); b = [Math.min(b[0], body.box[0]), Math.min(b[1], body.box[1]), Math.max(b[2], body.box[2]), Math.max(b[3], body.box[3])]; }
+  for (const body of Object.values(P.bodies)) { if (!body.active || body.spawn) continue; worldShapes(body); b = [Math.min(b[0], body.box[0]), Math.min(b[1], body.box[1]), Math.max(b[2], body.box[2]), Math.max(b[3], body.box[3])]; }
   if (part.type === 'slider') { const a = rad(part.a); for (const t of [0, part.p.travel]) { const x = part.x + Math.cos(a) * t; const y = part.y + Math.sin(a) * t; b = [Math.min(b[0], x - 0.1), Math.min(b[1], y - 0.1), Math.max(b[2], x + 0.1), Math.max(b[3], y + 0.1)]; } }
   return Number.isFinite(b[0]) ? b : null;
 }
@@ -325,6 +330,7 @@ function boundsOf(sim, part) {
 function inBox(part, x, y) { const b = boundsOf(S.sim, part); return Boolean(b) && x >= b[0] - 0.05 && x <= b[2] + 0.05 && y >= b[1] - 0.05 && y <= b[3] + 0.05; }
 /** Where each part's size handle sits (in the part's own frame) and what dragging it to a point sets. */
 const SIZERS = {
+  wire: [(p) => [p.length / 2, 0], (p, x) => ({ length: 2 * Math.abs(x) })], saw: [(p) => [p.radius, 0], (p, x, y) => ({ radius: Math.hypot(x, y) })], chopper: [(p) => [p.radius, 0], (p, x, y) => ({ radius: Math.hypot(x, y) })], guillotine: [(p) => [0.75, p.drop + 0.16], (p, x, y) => ({ drop: y - 0.16 })], triangle: [(p) => [0.3 * p.size, 0], (p, x, y) => ({ size: Math.hypot(x, y) / 0.3 })], stone: [(p) => [0.25 * p.size, 0.18 * p.size], (p, x) => ({ size: Math.abs(x) / 0.25 })], board: [(p) => [0.6 * p.size, 0], (p, x) => ({ size: Math.abs(x) / 0.6 })], log: [(p) => [0.42 * p.size, 0], (p, x) => ({ size: Math.abs(x) / 0.42 })],
   rack: [(p) => [p.length / 2, 0], (p, x) => ({ length: 2 * Math.abs(x) })], bulbs: [(p) => [p.length / 2, 0], (p, x) => ({ length: 2 * Math.abs(x) })], window: [(p) => [p.w / 2, p.h / 2], (p, x, y) => ({ w: 2 * Math.abs(x), h: 2 * Math.abs(y) })], shelf: [(p) => [p.w / 2, 0], (p, x) => ({ w: 2 * Math.abs(x) })], rug: [(p) => [p.w / 2, 0], (p, x) => ({ w: 2 * Math.abs(x) })], ratchet: [(p) => [p.radius, 0], (p, x, y) => ({ radius: Math.hypot(x, y) })], handcrank: [(p) => [p.radius, 0], (p, x, y) => ({ radius: Math.hypot(x, y) })], windmill: [(p) => [p.size, 0], (p, x, y) => ({ size: Math.hypot(x, y) })],
   cog: [(p) => [p.teeth * MODULE, 0], (p, x, y) => ({ teeth: Math.hypot(x, y) / MODULE })], motor: [(p) => [p.teeth * MODULE, 0], (p, x, y) => ({ teeth: Math.hypot(x, y) / MODULE })],
   pulley: [(p) => [p.radius, 0], (p, x, y) => ({ radius: Math.hypot(x, y) })], crank: [(p) => [p.radius, 0], (p, x, y) => ({ radius: Math.hypot(x, y) })], peg: [(p) => [p.radius + 0.05, 0], (p, x, y) => ({ radius: Math.hypot(x, y) - 0.05 })],
@@ -344,7 +350,8 @@ function handles(c, sim, part) {
   }
   const a = rad(part.a); const b = boundsOf(sim, part); if (!b) return [];
   const [sx, sy] = c.toScreen(part.x, part.y);
-  const reach = Math.max(0.15, Math.min((b[3] - b[1]) / 2, 0.8)) * c.k + 30;
+  // a guillotine stands up from its feet, so its knob goes clear over the top
+  const reach = part.type === 'guillotine' ? (part.p.drop + 0.22) * c.k + 30 : Math.max(0.15, Math.min((b[3] - b[1]) / 2, 0.8)) * c.k + 30;
   const out = [{ kind: 'turn', x: sx - Math.sin(a) * reach, y: sy - Math.cos(a) * reach, from: [sx, sy] }];
   const z = SIZERS[part.type];
   if (z) {
@@ -665,6 +672,10 @@ function gestures() {
       const pt = f ? unplace(f.x, f.y, f.a, wx, wy) : [wx, wy];
       g.type = 'ink'; g.frame = f; g.stroke = addStroke(S.doc, { part: on, color: S.pen.color, width: S.pen.width, pts: [pt.map((v) => Math.round(v * 1000) / 1000)] }); render(); return;
     }
+    if (S.tool === 'select' && S.mode !== 'take') {
+      const knob = leverAt(sx, sy, coarse);
+      if (knob) { g.type = 'lever'; g.part = knob; if (S.mode === 'edit') { S.sel = { kind: 'part', id: knob.id }; renderPanel(); } render(); return; }
+    }
     if (S.tool === 'connect' && S.mode === 'edit') { g.type = 'connect'; S.pointer = [sx, sy]; const near = portsNear(sx, sy); if (!S.pending && near.length === 1) { startPending(near[0]); g.started = true; } return; }
     if (S.mode === 'edit') {
       // the pins of the picked connection come first: drag one, or drag a ring to make a new one
@@ -689,6 +700,8 @@ function gestures() {
     }
     const hit = pick(sx, sy, coarse); g.hit = hit;
     if (hit?.kind !== 'part') return;
+    // while it runs, anything lying loose can be picked up, made and sliced things included
+    if (S.mode === 'live' && S.playing) { const free = looseAt(wx, wy, (coarse ? 12 : 5) / cam().k); if (free) { g.type = 'grab'; g.body = free.i; g.part = hit?.kind === 'part' ? partById(S.doc, hit.id) : null; return; } }
     // while it runs, loose things and levers are picked up; anything else that is dragged goes back to the drawing and moves
     g.target = hit.id; g.world = [wx, wy];
     if (S.mode === 'live') {
@@ -720,6 +733,11 @@ function gestures() {
       } else g.type = 'pan';
     }
     if (g.type === 'pan') panBy(dx, dy);
+    else if (g.type === 'lever') {
+      const q = g.part; const [lx, ly] = unplace(q.x, q.y, rad(q.a), wx, wy); const level = Math.round(leverLevel(lx, ly) * 100) / 100;
+      if (S.mode === 'edit') { q.p = cleanProps('throttle', { ...q.p, level }); S.sim = createSim(S.doc); } else S.sim.setLever(q.id, level);
+      setMessage(`Lever at ${(level * q.p.max).toFixed(1)}×.`); render();
+    }
     else if (g.type === 'pin') {
       if (g.index == null) { g.index = insertPin(g.link, g.ring, [wx, wy]); S.pin = g.index; }
       const pin = g.link.pins[g.index]; const [x, y] = snapPin([wx, wy], pinNeighbours(S.sim, g.link, g.index), S.snap.grid, 9 / cam().k);
@@ -779,7 +797,8 @@ function gestures() {
       if (was.type !== 'turn') { const p = was.part; for (const l of S.doc.links) if (l.type === 'rod' && (l.a.part === p.id || l.b.part === p.id)) { const note = fitRail(S.doc, l); if (note) setMessage(note); } }
       finishEdit(); return;
     }
-    if (was.type === 'grab') { S.sim.letGo(); if (!was.moved) poke(was.part.id); render(); return; }
+    if (was.type === 'grab') { S.sim.letGo(); if (!was.moved && was.part) poke(was.part.id); render(); return; }
+    if (was.type === 'lever') { if (S.mode === 'edit') finishEdit(); else setMessage(`Lever at ${(S.sim.parts.get(was.part.id).clock * was.part.p.max).toFixed(1)}×.`); return; }
     if (was.type === 'poke' && !was.moved) { poke(was.hit.id); return; }
     if (!was.moved) {
       if (was.hit) { if (was.hit.id !== S.sel?.id) S.pin = null; selectIt(was.hit, { tab: was.hit.kind === 'link' }); }
@@ -793,6 +812,26 @@ function gestures() {
   stage.addEventListener('contextmenu', (e) => { e.preventDefault(); if (S.mode !== 'edit' || e.pointerType === 'touch') return; const [sx, sy] = local(e); const hit = pick(sx, sy); if (hit?.kind === 'part') contextFor(hit.id, e.clientX, e.clientY); });
   stage.addEventListener('dblclick', (e) => { const [sx, sy] = local(e); const onPin = pinHandles(cam(), S.sim).find((q) => q.kind === 'pin' && Math.hypot(sx - q.x, sy - q.y) < 14); if (onPin) { removePin(onPin.index); return; } const hit = pick(sx, sy); if (hit && S.mode === 'edit' && S.tool === 'select') selectIt(hit, { tab: true }); });
 }
+/** The throttle whose knob is under a screen point. */
+function leverAt(sx, sy, coarse) {
+  const c = cam();
+  for (const q of S.doc.parts) {
+    if (q.type !== 'throttle' || q.locked) continue; const P = S.sim.parts.get(q.id); if (!P) continue;
+    const [x, y] = c.toScreen(...place(q.x, q.y, rad(q.a), ...leverKnob(P.clock)));
+    if (Math.hypot(sx - x, sy - y) < Math.max(coarse ? 24 : 12, 0.16 * c.k)) return q;
+  }
+  return null;
+}
+/** A loose thing under a world point, while the machine runs: the smallest, if several are. */
+function looseAt(x, y, margin) {
+  let best = null;
+  for (const b of S.sim.bodies) {
+    if (b.dof !== 'free' || !b.active || Math.hypot(b.x - x, b.y - y) > b.radiusOut + margin) continue;
+    if (worldShapes(b).some((s) => inShape(s, x, y, margin)) && (!best || b.radiusOut < best.radiusOut)) best = b;
+  }
+  return best;
+}
+const sweep = () => { if (S.mode !== 'live') { reset(); return; } S.sim.sweep(); setMessage('Swept up.'); render(); };
 function poke(id) { if (S.sim.poke(id)) { const q = partById(S.doc, id); setMessage(`${PARTS[q.type].label} poked.`); if (!S.playing) render(); } }
 function contextFor(id, x, y) {
   const part = partById(S.doc, id); if (!part) return;
@@ -834,15 +873,19 @@ function chipArt(canvas, type) {
   const W = canvas.width; const H = canvas.height; const pad = type === 'sensor' ? 0.1 : 0.24;
   const fitK = Math.min(W / (sim.world.width + 0.5), H / (sim.world.height + 0.7));
   const k = Math.min(W / (b[2] - b[0] + pad), H / (b[3] - b[1] + pad), 150);
-  drawMachine(canvas.getContext('2d'), sim, { look: { ...S.look, casing: 'glass', light: 'day', network: false, grid: false, shadow: false, labels: false, line: 1.3 }, view: { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, zoom: k / fitK }, transparent: !['blueprint', 'night'].includes(S.look.style) }, W, H);
+  drawMachine(canvas.getContext('2d'), sim, { look: { ...S.look, casing: 'glass', light: 'day', network: false, grid: false, shadow: false, labels: false, line: 1.3, support: 'off', supportLoose: false }, view: { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, zoom: k / fitK }, transparent: !['blueprint', 'night'].includes(S.look.style) }, W, H);
 }
 const chipCache = new Map();
+/** Puts a part's little picture on a canvas, drawing it only once for each look. */
+function drawChip(canvas, type) {
+  const key = `${type}|${S.look.style}|${S.look.paper}`;
+  if (!chipCache.has(key)) { const art = h('canvas', { width: 128, height: 80 }); chipArt(art, type); chipCache.set(key, art); }
+  canvas.getContext('2d').drawImage(chipCache.get(key), 0, 0);
+}
 function chip(type, label) {
   const cv = h('canvas', { width: 128, height: 80, 'aria-hidden': 'true' });
-  const key = `${type}|${S.look.style}|${S.look.paper}`;
   const b = h('button', { type: 'button', class: 'chipbtn', testid: `add-${type}`, title: PARTS[type]?.hint || `Add ${label}` }, cv, h('span', null, label));
-  if (!chipCache.has(key)) { const art = h('canvas', { width: 128, height: 80 }); chipArt(art, type); chipCache.set(key, art); }
-  cv.getContext('2d').drawImage(chipCache.get(key), 0, 0);
+  drawChip(cv, type);
   let drag = null;
   // a mouse or Pencil can drag a part straight onto the stage; a finger taps (so that the list still scrolls)
   b.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch' && !e.button) { drag = { id: e.pointerId, x: e.clientX, y: e.clientY, ghost: null }; b.setPointerCapture(e.pointerId); } });
@@ -877,6 +920,38 @@ function cozySections() {
     ...palettes(DECOR_GROUPS), partListSection(),
   ];
 }
+function itemsSections() {
+  const count = S.mode === 'live' ? S.sim.bodies.filter((b) => b.dof === 'free' && b.active).length : null;
+  return [
+    examplesSection('Items'),
+    section('Tidy', h('div', { class: 'btnrow' }, btn('Sweep up', 'sweep', sweep, { disabled: S.mode !== 'live', title: 'Clears away everything that has been made or sliced' })), hint(count == null ? 'Things stay where they fall. While the machine runs you can sweep them away; Reset clears them too.' : `${count} loose things in play.`, 'loose-count')),
+    ...palettes(ITEM_GROUPS), section('Cutting module', h('div', { class: 'palette' }, chip('m_chopper', PARTS.m_chopper.label))),
+    section('Things', h('div', { class: 'palette' }, EMITTABLE.map((t) => chip(t, PARTS[t].label)), chip('row', 'Domino row'))),
+    partListSection(),
+  ];
+}
+/** What an emitter makes, chosen from the list or copied from a thing in the machine. */
+function emitterSection(q) {
+  const now = templateOf(q); const mine = S.doc.parts.filter((x) => EMITTABLE.includes(x.type));
+  return section('What it makes', hint(`Now: ${PARTS[now.type].label}${q.tpl ? ', copied from a part' : ''}.`, 'emits-now'),
+    h('div', { class: 'palette', role: 'group', 'aria-label': 'Things to make' }, EMITTABLE.map((t) => { const cv = h('canvas', { width: 128, height: 80, 'aria-hidden': 'true' }); drawChip(cv, t); return h('button', { type: 'button', class: 'chipbtn', testid: `emits-${t}`, 'aria-pressed': String(!q.tpl && q.p.emits === t), onClick: () => change(() => { delete q.tpl; q.p.emits = t; }) }, cv, h('span', null, PARTS[t].label)); })),
+    mine.length ? h('div', { class: 'btnrow' }, mine.slice(0, 12).map((x) => btn(`Copy ${partName(x)}`, `copy-${x.id}`, () => change(() => { q.tpl = cleanTemplate({ type: x.type, p: x.p, color: x.color }); })))) : hint('To copy a thing exactly, size and colour and all, add one to the machine and it will be offered here.'),
+    h('div', { class: 'btnrow' }, btn('Add a throttle', 'add-throttle', () => addThrottle(q), { disabled: S.doc.links.some((l) => l.type === 'wire' && l.b.part === q.id && partById(S.doc, l.a.part)?.type === 'throttle') })));
+}
+/** A lever beside a part, wired to it; one already in the machine is used if there is one. */
+function addThrottle(q) {
+  change(() => {
+    const lever = S.doc.parts.find((x) => x.type === 'throttle') || addPart(S.doc, 'throttle', clamp(q.x + (q.x > 0 ? -1.6 : 1.6), -6.3, 6.3), Math.max(0.5, q.y), { layer: q.layer });
+    if (lever) addLink(S.doc, 'wire', { part: lever.id, port: 'out' }, { part: q.id, port: 'in' });
+  });
+  setMessage('Wired to the throttle. Drag its red knob, even while the machine runs.');
+}
+/** Puts an emitter above a thing, set to make copies of it. */
+function emitCopies(q) {
+  let made;
+  change(() => { made = addPart(S.doc, 'emitter', q.x, Math.min(S.doc.world.height - 0.6, q.y + 1.4), { layer: q.layer, tpl: { type: q.type, p: q.p, color: q.color } }); if (made) S.sel = { kind: 'part', id: made.id }; });
+  if (made) setMessage(`An emitter now makes copies of that ${PARTS[q.type].label.toLowerCase()}. Run to see them pour.`);
+}
 const connectChips = (prefix) => h('div', { class: 'chips', role: 'group', 'aria-label': 'Kind of connection' }, ['auto', ...LINK_TYPES].map((t) => h('button', { type: 'button', class: 'pchip', testid: `${prefix}-${t}`, 'aria-pressed': String(S.linkType === t), onClick: () => setLinkType(t) }, t === 'auto' ? 'Auto' : LINKS[t].label)));
 function partListSection() {
   return section('In this machine', S.doc.parts.length ? h('div', { class: 'scene-list', testid: 'part-list' }, S.doc.parts.map((q) => h('div', { class: 'scene-line' },
@@ -908,7 +983,11 @@ function partSections() {
   const def = PARTS[q.type]; const links = S.doc.links.filter((l) => l.a.part === q.id || l.b.part === q.id || l.via?.includes(q.id)); const ports = portsOf(q);
   return [
     section(def.label, def.hint ? hint(def.hint) : null, h('div', { class: 'btnrow' }, btn('Duplicate', 'part-dup', duplicateSelection), btn(q.locked ? 'Unlock' : 'Lock', 'part-lock', () => change(() => { q.locked = !q.locked; })), btn('Delete', 'part-delete', deleteSelection, { disabled: q.locked })), ...partProps(q)),
+    q.type === 'emitter' ? emitterSection(q) : null,
+    EMITTABLE.includes(q.type) ? section('Make more of these', h('div', { class: 'btnrow' }, btn('Emit copies of this', 'emit-copies', () => emitCopies(q)))) : null,
+    ['motor', 'conveyor', 'saw', 'chopper', 'guillotine', 'm_motor', 'm_engine', 'm_hopper', 'feeder'].includes(q.type) ? section('Speed', h('div', { class: 'btnrow' }, btn('Add a throttle', 'add-throttle', () => addThrottle(q), { disabled: S.doc.links.some((l) => l.type === 'wire' && l.b.part === q.id && partById(S.doc, l.a.part)?.type === 'throttle') || !portsOf(q).some((p) => p.name === 'in') }))) : null,
     isModule(q.type) ? driveSection(q) : null,
+    supportable(q.type) ? section('Support', enumRow({ label: 'Held up by', id: 'support', value: q.support ?? 'auto', options: SUPPORT_CHOICES, help: 'Scaffolding goes to the floor or the unit below; a wall bracket uses the nearer wall, or the back wall; hangers go up to the roof or the unit above.', set: (v) => change(() => { q.support = v; }) })) : null,
     isModule(q.type) ? section('Casing', ...partProps(q, ['casing']), hint('Anything but Solid lets you see the units behind. To stack one over another, give them different depths.')) : null,
     isModule(q.type) ? section('Coupled to', hint(coupledText(q), 'coupled')) : null,
     section('Place',
@@ -1006,6 +1085,11 @@ function lookSections() {
       swatches(['#efe9da', '#ffffff', '#1d4e86', '#17181d', '#dfe8d8', '#f2d9c9'], S.look.paper, 'paper', (c) => set('paper', c), 'Paper colour'),
       h('div', { class: 'btnrow' }, btn('Style’s own paper', 'paper-reset', () => set('paper', null), { disabled: !S.look.paper }))),
     section('Module casing', h('div', { class: 'chips', role: 'group', 'aria-label': 'Casing of every module' }, CASINGS.filter(([k]) => k !== 'auto').map(([k, l]) => h('button', { type: 'button', class: 'pchip', testid: `casing-${k}`, 'aria-pressed': String(S.look.casing === k), onClick: () => set('casing', k) }, l))), hint('For every module left on “As in Look”. A single module can differ: see its Part settings.')),
+    section('Supports',
+      h('div', { class: 'chips', role: 'group', 'aria-label': 'How machines are held up' }, SUPPORT_MODES.map(([k, l]) => h('button', { type: 'button', class: 'pchip', testid: `support-${k}`, 'aria-pressed': String(S.look.support === k), onClick: () => set('support', k) }, l))),
+      h('div', { class: 'chips', role: 'group', 'aria-label': 'What supports are made of' }, SUPPORT_STYLES.map(([k, l]) => h('button', { type: 'button', class: 'pchip', testid: `support-style-${k}`, 'aria-pressed': String(S.look.supportStyle === k), onClick: () => set('supportStyle', k) }, l))),
+      flagRow('Loose machines too', 'supportLoose', 'Also holds up motors, saws, emitters, ramps and the like.'),
+      hint('They build themselves to fit the height and width of what they carry. Set one part differently in its Part settings.')),
     section('Pipes in modules', numRow({ label: 'Main thickness', id: 'look-mains', value: S.look.mains, min: 0.4, max: 2.5, step: 0.1, unit: '×', def: 1, help: 'The steam and air mains that run through every module. Single connections are shaped in the Links tab.', set: (v) => set('mains', v, false), done: () => renderPanel() })),
     section('Show', flagRow('Network view', 'network', 'Shows what joins to what: gold drive, orange steam, teal air, green signals.'), flagRow('Dim what is further back', 'haze', 'Veils each layer behind the one in front.'), flagRow('Grid', 'grid'), flagRow('Shadows', 'shadow'), flagRow('Steam, glow and gusts', 'effects'), flagRow('Pipes', 'pipes', 'Hide them for a cleaner picture. They still carry air.'), flagRow('Wires', 'wires', 'Signal wires: dashed lines.'), flagRow('Part names', 'labels')),
     section('Placing', enumRow({ label: 'Snap to grid', id: 'grid-snap', value: String(S.snap.grid), options: [['0', 'Off'], ['0.1', '0.1'], ['0.25', '¼'], ['0.5', '½']], set: (v) => { S.snap.grid = Number(v); save(); renderPanel(); } }),
@@ -1085,7 +1169,7 @@ function applyPanelFilter() {
   });
   const count = document.querySelector('[data-testid="panel-search-count"]'); if (count) count.textContent = q ? `${n} found` : '';
 }
-const SECTIONS = { Engine: engineSections, Goldberg: goldbergSections, Cozy: cozySections, Part: partSections, Links: linkSections, Run: runSections, Look: lookSections, Draw: drawSections, Export: exportSections };
+const SECTIONS = { Engine: engineSections, Goldberg: goldbergSections, Items: itemsSections, Cozy: cozySections, Part: partSections, Links: linkSections, Run: runSections, Look: lookSections, Draw: drawSections, Export: exportSections };
 function renderPanel() {
   const host = document.getElementById('panel-body'); if (!host) return;
   for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', String(t.dataset.tab === S.tab));

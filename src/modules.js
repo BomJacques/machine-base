@@ -60,7 +60,7 @@ export const MODULES = {
   m_pistons: unit('Piston bank', 'mair', 'A row of pistons hammering up and down on air or steam.', [pick('supply', 'Runs on', 'air', [['air', 'Air'], ['steam', 'Steam']]), num('count', 'Cylinders', 3, 2, 5, 1)], () => chassis()),
   m_whistle: unit('Whistle stack', 'mair', 'Lets off steam through its whistles every so often.', [num('interval', 'Every', 4, 1, 30, 0.5, 's'), num('pitch', 'Pitch', 520, 200, 1600, 10, 'Hz'), WHEN], () => chassis({ switched: true })),
   m_gauges: unit('Gauge board', 'mair', 'Dials for the steam, the air and the speed of the shaft where it stands.', [], () => chassis()),
-  m_hopper: unit('Hopper', 'mstuff', 'Drops its load on its belt while the shaft turns.', [pick('load', 'Holds', 'ore', [['ore', 'Ore'], ['grain', 'Grain'], ['logs', 'Logs'], ['glass', 'Glass']]), num('interval', 'Every', 1.5, 0.4, 10, 0.1, 's'), num('count', 'Lumps in the loop', 10, 2, 24, 1), num('pace', 'Belt pace', 1, 0.25, 4, 0.05), WHEN], (p) => chassis({ switched: true, extra: [deck(), ...Array.from({ length: p.count }, (_, i) => body(`ore${i}`, 'free', [{ v: LUMP }], { y: 0.12, solid: true, spawn: true, density: 3, fric: 0.8, rest: 0.05 }))] })),
+  m_hopper: unit('Hopper', 'mstuff', 'Drops its load on its belt while the shaft turns.', [pick('load', 'Holds', 'ore', [['ore', 'Ore'], ['grain', 'Grain'], ['logs', 'Logs'], ['glass', 'Glass']]), num('interval', 'Every', 1.5, 0.4, 10, 0.1, 's'), num('count', 'Keep up to', 30, 2, 80, 1), pick('full', 'When full', 'stop', [['stop', 'Stop'], ['reuse', 'Reuse the oldest']]), num('pace', 'Belt pace', 1, 0.25, 4, 0.05), WHEN], (p) => chassis({ switched: true, extra: [deck(), ...Array.from({ length: p.count }, (_, i) => body(`ore${i}`, 'free', [{ v: LUMP }], { y: 0.12, solid: true, spawn: true, density: 3, fric: 0.8, rest: 0.05 }))] })),
   m_belt: unit('Belt deck', 'mstuff', 'Carries ore along, driven by the shaft.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
   m_press: unit('Stamping press', 'mstuff', 'A ram worked by the shaft stamps each lump into an ingot as it passes.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
   m_mill: unit('Flour mill', 'mwork', 'Millstones turned by the shaft grind what passes into sacks of flour.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
@@ -68,6 +68,7 @@ export const MODULES = {
   m_bottler: unit('Bottling line', 'mwork', 'Fills and corks a bottle from what passes.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
   m_lift: unit('Bucket lift', 'mwork', 'Carries things from its belt up to the belt of the module standing on it.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
   m_pump: unit('Water pump', 'mwork', 'Pumps its tank full while the shaft turns, then the fountain plays.', [], () => chassis()),
+  m_chopper: unit('Chopper', 'mwork', 'A knife worked by the shaft chops whatever passes along its belt.', [num('pace', 'Belt pace', 1, 0.25, 4, 0.05)], () => chassis({ extra: [deck()] })),
   m_dynamo: unit('Dynamo', 'elec', 'Makes electricity while the shaft turns. Wire it to lights, switches, batteries and motors.', [], () => { const c = chassis(); c.ports.push(port('out', 'out', 0.72, 0.36, null, 'power out')); return c; }),
 };
 
@@ -76,7 +77,7 @@ export const MAKES = { m_press: 1, m_mill: 2, m_saw: 3, m_bottler: 4 };
 
 export const isModule = (type) => Object.hasOwn(MODULES, type);
 /** Modules whose picture depends on a running clock or count kept by the sim. */
-export const CLOCKED = new Set(['timer', 'm_boiler', 'm_pistons', 'm_gauges', 'm_whistle', 'm_hopper', 'm_furnace', 'm_pump', 'battery', 'clockwork']);
+export const CLOCKED = new Set(['timer', 'm_boiler', 'm_pistons', 'm_gauges', 'm_whistle', 'm_hopper', 'm_furnace', 'm_pump', 'battery', 'clockwork', 'guillotine', 'throttle']);
 
 /** How low the ram of a press is for a shaft angle: 0 up, 1 on the anvil. */
 export const ramDrop = (angle) => Math.max(0, Math.sin(angle * 1.5)) ** 3;
@@ -102,13 +103,14 @@ const bar = (node) => node.n / node.V;
 /** What a module does to its shaft: drive towards a speed with some strength, or drag against turning. Null for nothing. */
 export function shaftWork(P) {
   const { type, p } = P.part;
-  if (type === 'm_motor') return P.active ? { omega: -(p.speed * TAU) / 60, torque: p.power * 0.6 } : null;
-  if (type === 'm_engine') { const over = clamp(bar(P.air.steam) - 1.05, 0, 4); return P.active && over > 0 ? { omega: -(p.speed * TAU) / 60, torque: over * p.power * 0.35 } : null; }
+  if (type === 'm_motor') return P.active ? { omega: (-(p.speed * TAU) / 60) * P.level, torque: p.power * 0.6 } : null;
+  if (type === 'm_engine') { const over = clamp(bar(P.air.steam) - 1.05, 0, 4); return P.active && over > 0 ? { omega: (-(p.speed * TAU) / 60) * P.level, torque: over * p.power * 0.35 } : null; }
   if (type === 'm_compressor') return { load: 0.8 + 3 * clamp((bar(P.air.air) - 1) / (p.max - 1), 0, 1) };
   if (type === 'm_press') return { load: 1.5 };
   if (type === 'm_belt' || type === 'm_hopper' || type === 'm_furnace') return { load: 0.3 };
   if (type === 'm_mill' || type === 'm_saw' || type === 'm_pump' || type === 'm_dynamo') return { load: 1.2 };
   if (type === 'm_bottler' || type === 'm_lift') return { load: 0.8 };
+  if (type === 'm_chopper') return { load: 1.4 };
   return null;
 }
 
@@ -134,9 +136,10 @@ export function moduleStuff(sim, P, dt, drop, log) {
   const { type, p } = P.part;
   if (type === 'm_hopper') {
     if (!P.active || Math.abs(P.bodies.shaft.w) < 0.15) return;
-    P.clock -= dt; if (P.clock <= 0) { drop(sim, P); P.clock += p.interval; }
+    P.clock -= dt * P.level; if (P.clock <= 0) { drop(sim, P); P.clock += p.interval; }
     return;
   }
+  if (type === 'm_chopper') { P.chop = Math.abs(P.bodies.shaft.w) > 0.15 && ramDrop(P.bodies.shaft.a) > 0.55; return; }
   if (type === 'm_lift') { liftStep(sim, P, dt, log); return; }
   const code = MAKES[type];
   if (!code && type !== 'm_furnace') return;

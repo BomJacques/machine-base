@@ -7,7 +7,7 @@ function grandEngine() {
   const back = (type, x, y, p = {}) => addPart(doc, type, x, y, { p, layer: 0 });
   const front = (type, x, y, p = {}, a = 0) => addPart(doc, type, x, y, { p, a, layer: 2 });
   // ground floor: ore goes in at the left, is stamped, and is burned to keep the boiler company
-  const row1 = [['m_hopper', { interval: 1.4, count: 12 }], ['m_press'], ['m_belt'], ['m_furnace', { value: 1.2 }], ['m_boiler', { heat: 3, max: 4.2 }], ['m_engine', { power: 70, speed: 32 }], ['m_flywheel', { weight: 3 }]];
+  const row1 = [['m_hopper', { interval: 1.4, count: 12, full: 'reuse' }], ['m_press'], ['m_belt'], ['m_furnace', { value: 1.2 }], ['m_boiler', { heat: 3, max: 4.2 }], ['m_engine', { power: 70, speed: 32 }], ['m_flywheel', { weight: 3 }]];
   row1.forEach(([type, p], i) => add(type, -6 + i * 2, 0.8, p));
   // first floor
   const row2 = [['m_cogs', { count: 6, seed: 3 }], ['m_pistons', { supply: 'steam', count: 3 }], ['m_gearbox', { ratio: '2' }], ['m_compressor', { rate: 1.1 }], ['m_pistons', { supply: 'air', count: 4 }], ['m_cogs', { count: 5, seed: 8 }], ['m_gauges']];
@@ -54,7 +54,7 @@ function tinkererWorkshop() {
   const { doc, add, join } = builder('Tinkerer’s workshop');
   const back = (type, x, y, p = {}) => addPart(doc, type, x, y, { p, layer: 0 });
   const front = (type, x, y, p = {}) => addPart(doc, type, x, y, { p, layer: 2 });
-  [['m_hopper', { load: 'grain', interval: 1.6, count: 12 }], ['m_mill'], ['m_belt'], ['m_furnace', { value: 0.8 }], ['m_boiler', { heat: 3.2, max: 4.2 }], ['m_engine', { power: 70, speed: 24 }], ['m_flywheel', { weight: 3 }]].forEach(([type, p], i) => add(type, -6 + i * 2, 0.8, p));
+  [['m_hopper', { load: 'grain', interval: 1.6, count: 12, full: 'reuse' }], ['m_mill'], ['m_belt'], ['m_furnace', { value: 0.8 }], ['m_boiler', { heat: 3.2, max: 4.2 }], ['m_engine', { power: 70, speed: 24 }], ['m_flywheel', { weight: 3 }]].forEach(([type, p], i) => add(type, -6 + i * 2, 0.8, p));
   const upper = [['m_pump'], ['m_cogs', { count: 6, seed: 2 }], ['m_dynamo'], ['m_pistons', { supply: 'steam', count: 3 }], ['m_whistle', { interval: 9, pitch: 520 }], ['m_compressor'], ['m_cogs', { count: 5, seed: 9 }]].map(([type, p], i) => add(type, -6 + i * 2, 2.4, p));
   back('window', -3.6, 5.5, { w: 2, h: 1.7 }); back('window', 1.5, 5.8, { w: 1.6, h: 1.5 }); back('shelf', -0.9, 4.4, { w: 1.6 });
   add('label', -0.7, 7.55, { text: 'THE TINKERER’S WORKSHOP', size: 0.3 });
@@ -97,6 +97,59 @@ function mechanismBench() {
   join('wire', dynamo, 'out', knife, 'in'); join('wire', knife, 'out', lights, 'in'); join('wire', dynamo, 'out', cell, 'in'); join('wire', cell, 'out', lamp, 'in');
   addPart(doc, 'window', -0.9, 4.0, { p: { w: 1.4, h: 1.1 }, layer: 0 });
   addPart(doc, 'cat', -2.4, 0.3, { p: { coat: 'black' }, layer: 2 }); addPart(doc, 'plant', -6.3, 0.42, { p: { kind: 'ivy' }, layer: 2 });
+  return doc;
+}
+
+/** Things pour in, get sliced, chopped and cleft, and heap up. One lever sets the pace of all of it. */
+function choppingYard() {
+  const { doc, add, join } = builder('Chopping yard');
+  const emit = (x, y, p, a = 0) => add('emitter', x, y, p, a);
+  add('label', -0.2, 7.5, { text: 'THE CHOPPING YARD', size: 0.32 });
+  // boxes dropped through a wire
+  const boxes = emit(-5.6, 6.5, { emits: 'box', every: 1.9, keep: 14, scale: 0.9 });
+  add('wire', -5.6, 4.7, { length: 1.5 }, 12);
+  add('plank', -5.3, 3.3, { length: 1.9 }, -22);
+  add('block', -6.6, 1.0, { w: 0.14, h: 2 }); add('block', -3.6, 0.6, { w: 0.14, h: 1.2 });
+  // cheese into the knives
+  const cheese = emit(-2.2, 6.5, { emits: 'cheese', every: 1.8, keep: 13, scale: 1.2, speed: 0.6 });
+  add('chopper', -2.2, 4.0, { blades: 3, radius: 0.7, speed: 45 });
+  add('funnel', -2.2, 2.4, { top: 2, gap: 0.7, height: 0.8 });
+  add('block', -0.9, 0.5, { w: 0.14, h: 1 });
+  // boards carried under the guillotine
+  const boards = emit(0.0, 2.6, { emits: 'board', every: 2.8, keep: 9, scale: 0.8, speed: 0.4, spread: 0 });
+  add('conveyor', 1.6, 0.9, { length: 4, speed: 0.7 });
+  add('guillotine', 2.2, 1.2, { drop: 1.1, every: 1.6 });
+  // stone and odd shapes through a saw, into a bin
+  const stones = emit(5.2, 6.7, { emits: 'stone', every: 2.2, keep: 12 });
+  add('saw', 5.2, 4.7, { radius: 0.65, speed: 90 }, -25);
+  add('block', 4.2, 1.1, { w: 0.14, h: 2.2 }); add('block', 6.8, 1.1, { w: 0.14, h: 2.2 });
+  const odd = emit(1.9, 6.6, { emits: 'star', every: 2.6, keep: 9, speed: 1.2, spread: 0.7 }, 25);
+  const axes = addPart(doc, 'emitter', 3.4, 5.4, { p: { emits: 'axe', every: 3.6, keep: 6 }, a: 20 });
+  // one lever for everything that pours
+  const lever = add('throttle', -0.1, 4.9, { level: 0.34 });
+  for (const e of [boxes, cheese, boards, stones, odd, axes]) join('wire', lever, 'out', e, 'in', { p: { route: 'square', bend: 0.6, color: '#5d6572' } });
+  return doc;
+}
+
+/** Machines on three levels: some on scaffolding, some bolted to the walls, one hung from the roof. */
+function gantry() {
+  const { doc, add, join } = builder('Hanging gantry');
+  add('label', 0.2, 7.55, { text: 'THE HANGING GANTRY', size: 0.3 });
+  add('m_boiler', -1, 0.8, { heat: 3.5 }); add('m_engine', 1, 0.8, { power: 70, speed: 28 }); add('m_flywheel', 3, 0.8, { weight: 3 });
+  // a tall scaffold carries a two storey tower
+  const tower = add('m_gearbox', -1.2, 3.6, { ratio: '1' }); add('m_cogs', 0.8, 3.6, { count: 6, seed: 4 }); add('m_pistons', -1.2, 5.2, { supply: 'air' });
+  // bolted to the side walls
+  const left = add('m_whistle', -6, 3.1, { interval: 5 }); add('m_gauges', -6, 4.7);
+  const right = add('m_compressor', 6, 3.4);
+  // hung under the roof
+  const roof = add('m_cogs', 3.9, 5.9, { count: 5, seed: 7 });
+  const low = doc.parts.find((q) => q.type === 'm_engine'); const wheel = doc.parts.find((q) => q.type === 'm_flywheel');
+  join('belt', low, 'wheel', tower, 'wheel', { p: { style: 'chain' } });
+  join('belt', wheel, 'wheel', right, 'wheel', { p: { style: 'flat', marks: 'stitch', color: '#8a5a34', trim: '#efe6cf' } });
+  join('belt', right, 'wheel', roof, 'wheel', { p: { style: 'vee' } });
+  join('belt', tower, 'wheel', left, 'wheel', { p: { style: 'toothed' } });
+  join('pipe', doc.parts.find((q) => q.type === 'm_boiler'), 'steam', left, 'steam_r', { p: { route: 'square', bend: 0.5, thick: 0.8 } });
+  join('pipe', right, 'air', doc.parts.find((q) => q.type === 'm_pistons'), 'air_r', { p: { route: 'square', bend: 0.5, thick: 0.8 } });
   return doc;
 }
 
@@ -176,7 +229,7 @@ function cogWorks() {
   // balls ride a conveyor driven off the big cog, and turn a paddle wheel on the way down
   const belt = add('conveyor', 0.4, 2.5, { length: 4.4, motor: false });
   join('belt', big, 'wheel', belt, 'wheel', { p: { style: 'chain', marks: 'tracer' } });
-  add('feeder', -1.2, 3.8, { interval: 1.6, count: 10, radius: 0.17, material: 'wood' });
+  add('feeder', -1.2, 3.8, { interval: 1.6, count: 10, full: 'reuse', radius: 0.17, material: 'wood' });
   add('paddle', 3.55, 1.2, { arms: 5, length: 0.75 });
   add('plank', 5.6, 0.45, { length: 2.4 }, 9);
   // a weight bouncing on a spring
@@ -244,7 +297,7 @@ function pulleyParade() {
   // balls drop on a seesaw and tip it one way, then the other
   for (const [x, delay] of [[-0.95, 0], [0.95, 1.7]]) {
     const clock = add('timer', x * 2.1, 6.1, { period: 3.4, duty: 0.2 });
-    const hopper = add('feeder', x, 4.9, { count: 6, radius: 0.18, material: 'steel' });
+    const hopper = add('feeder', x, 4.9, { count: 6, full: 'reuse', radius: 0.18, material: 'steel' });
     join('wire', clock, 'out', hopper, 'in', { p: { delay } });
   }
   add('lever', 0, 3.2, { length: 3, pivot: 0.5, swing: 22, density: 0.8 });
@@ -270,11 +323,13 @@ function pulleyParade() {
 
 export const EXAMPLES = [
   { id: 'cozy', tab: 'Engine', name: 'Tinkerer’s workshop', about: 'A grain mill and its engine, lights from the shaft, a windmill, a clock and a cat.', make: tinkererWorkshop },
+  { id: 'gantry', tab: 'Engine', name: 'Hanging gantry', about: 'Machines on scaffolding, bolted to the walls and hung from the roof.', make: gantry },
   { id: 'bench', tab: 'Engine', name: 'Mechanism bench', about: 'Rack, worm, Geneva drive, ratchet, clutch, clock, water, wind and a lighting circuit, one beside another.', make: mechanismBench },
   { id: 'grand', tab: 'Engine', name: 'Grand engine', about: 'Three storeys of boiler, engine, cogs, pistons, whistles and an ore line, all on one drive.', make: grandEngine },
   { id: 'boiler', tab: 'Engine', name: 'Boiler house', about: 'Boiler, engine, compressor and whistle: a small engine to build on.', make: boilerHouse },
   { id: 'cogs', tab: 'Engine', name: 'Cog works', about: 'Loose parts: a gear train, belts, a crank ram, a cam striker and a conveyor of balls.', make: cogWorks },
   { id: 'air', tab: 'Engine', name: 'Pneumatic folly', about: 'Loose parts: pistons on timers, a ball on an air jet, bellows and whistles.', make: pneumaticFolly },
+  { id: 'yard', tab: 'Items', name: 'Chopping yard', about: 'Emitters pour out things that get sliced, chopped and heaped up, all paced by one lever.', make: choppingYard },
   { id: 'chain', tab: 'Goldberg', name: 'Chain reaction', about: 'Ball, dominoes, gate, air piston, hammer, bell and winch, each setting off the next.', make: chainReaction },
   { id: 'pulleys', tab: 'Goldberg', name: 'Pulley parade', about: 'Ropes over pulleys, a seesaw, paddle wheels and springs.', make: pulleyParade },
 ];
