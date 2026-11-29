@@ -1,0 +1,52 @@
+# Machine Base roadmap
+
+The aim: machinery that just runs. Connect modular equipment for different functions, building up to one giant engine of cogs and whistles, with the Rube Goldberg builder kept alongside.
+
+## Done
+
+- First version: chain-reaction parts, six connections, own physics, takes and export, five looks.
+- Fixed: parts can always be dragged (after Run or a take, after a held finger, without resizing by accident).
+- **Engine and Goldberg tabs.**
+- **14 engine modules** that bolt together and share shaft, steam and air, with ore carried between them.
+- **Three depth layers.**
+- **Connection shaping:** thickness, bendiness, route, colour and pins; thickness of the mains inside modules.
+- **Auto connect** and a network view.
+- Fixed: belt marks and rope pulleys turn the same way as the wheels.
+- **Belt styles and sizes:** five styles, six kinds of marks, width, spacing, two colours, seven ready-made belts, and a usual look for new ones.
+- Fixed: belts onto modules sit on a visible drive pulley, and pipes have fittings on both sides of a module.
+- **New components:** classic mechanisms, natural power, workshop modules and electricity.
+- **Cozy:** day, evening, night and a passing day with glowing lights; gentle workshop sounds; a cat, a tinkerer and decor.
+
+## Next phase
+
+The direction: a cozy machine game for all ages. Free play: no lessons, scores or unlocking.
+
+1. **Play it and listen:** tune sounds, light and the workshop after a real iPad session.
+2. **Belts and connectors, further:** tensioner and idler wheels that really guide a belt; styles for pipes, ropes and wires; tidier wires.
+3. **Parts remade in Blender**, kept light enough for the browser. Only after the working version has been seen and approved; nothing is replaced before then.
+   - Needs a Blender connection (MCP) that the session doing it can reach; none was available while this was built.
+   - Likely route: model each part, render it flat-on to small transparent sprites, one set per depth if needed, and draw those instead of the line art. Physics shapes stay as they are.
+   - Agree a size budget first, for example under 1 to 2 MB inside the one HTML file.
+   - Keep the drawn versions for the Ink and Blueprint looks.
+
+## Ideas
+
+- More parts: bevel and differential gears, steam hammer, crusher, a train that runs round the workshop, weather in the windows.
+- Move or copy a whole coupled engine at once.
+- Automation lanes: draw how a fire, a valve or a motor changes over a take.
+- A take that loops without a seam.
+- Pictures from file as parts or backdrops.
+- Real iPad and Pencil check.
+
+## Known limits
+
+- Two dimensions, seen from the side.
+- Modules are one size and cannot be turned.
+- A worm can be turned backwards by its cog, which a real one resists. Water wheels need no water supply.
+- Belts and pipes do not collide with anything. Pins shape belts, pipes and wires only to the eye; they truly guide ropes.
+- Rods and springs cannot be pinned.
+- Auto connect takes the shortest way and does not steer around other parts.
+- Pressure in a long steam main is nearly the same everywhere.
+- The stage is 14 wide, so a row holds seven modules unless the stage is widened.
+- Very fast or very thin things can pass through each other.
+- Editing a running machine resets it.

@@ -1,0 +1,6 @@
+node_modules/
+site/
+tmp/
+*.log
+# earlier builds kept on this computer for comparison
+MachineBase-v*.html
