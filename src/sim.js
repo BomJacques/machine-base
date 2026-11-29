@@ -201,6 +201,7 @@ export function createSim(doc) {
     for (const main of ['steam', 'air']) if (link[main]) sim.pipes.push({ auto: true, a: A.air[main], b: B.air[main], G: 8, one: null });
     if (link.shaft) joints.push({ A: A.bodies.out || A.bodies.shaft, B: B.bodies.shaft, ratio: 1, kind: 'couple', link, rank: c.dir === 'h' ? 1 : 2 });
   }
+  for (const P of sim.parts.values()) if (isModule(P.part.type)) joints.push({ A: P.bodies[P.def.takeFrom], B: P.bodies.take, ratio: 1, kind: 'gear', rank: 0 });
   for (const P of sim.parts.values()) if (P.part.type === 'm_gearbox') joints.push({ A: P.bodies.shaft, B: P.bodies.out, ratio: Number(P.part.p.ratio) * (P.part.p.reverse ? -1 : 1), kind: 'gear', rank: 0 });
   buildTrains(sim, belts, joints);
   findMeshes(sim, TOOTHED);
@@ -254,7 +255,9 @@ function buildTrains(sim, belts, joints) {
     for (let j = i + 1; j < wheels.length; j++) {
       const a = wheels[i]; const b = wheels[j]; const d = Math.hypot(a.x - b.x, a.y - b.y);
       // a gearbox's own two rotors share a place but not a speed
-      if (a.part === b.part && isModule(a.part.type)) continue;
+      // loose wheels share the shaft of a module through its drive wheel only, and two modules never join this way however they overlap
+      const am = isModule(a.part.type); const bm = isModule(b.part.type);
+      if ((am && bm) || (am && a.key !== 'take') || (bm && b.key !== 'take')) continue;
       if (d < SHAFT_SLACK) { join(a, b, 1, 'shaft'); sim.shafts.push([a, b]); } else if (a.layer === b.layer && ((a.part.type === 'worm' && TOOTHED.has(b.part.type)) || (b.part.type === 'worm' && TOOTHED.has(a.part.type))) && Math.abs(d - a.radius - b.radius) <= MESH_SLACK) {
         // a worm moves its cog round by one tooth for each of its own turns
         const [worm, cog] = a.part.type === 'worm' ? [a, b] : [b, a]; join(worm, cog, (cog.x >= worm.x ? 1 : -1) / cog.teeth, 'worm'); sim.meshes.push([worm, cog]);

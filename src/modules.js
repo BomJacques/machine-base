@@ -32,7 +32,21 @@ function chassis({ density, extra = [], outKey = 'shaft', switched = false, air 
   return { bodies, ports, air: air ? [{ name: 'steam', V: 0.5 }, { name: 'air', V: 0.5 }] : [], alias: { steam_r: 'steam', air_r: 'air' } };
 }
 
-const unit = (label, group, hint, props, make) => ({ label, group, hint, module: true, props: [...props, ...MAINS], make });
+/** Where a module's drive wheel sits, how big it is and whether it hides behind, and how its casing is drawn. */
+export const DRIVE_PROPS = [
+  num('px', 'Across', 0, -0.85, 0.85, 0.01), num('py', 'Up', 0, -0.65, 0.65, 0.01), num('psize', 'Wheel size', SHAFT_R, 0.1, 0.75, 0.01, '', 'A bigger wheel drives what is belted to it faster.'),
+  flag('pbehind', 'Behind the unit', false, 'Tucks the wheel and its belt behind the works.'),
+];
+export const CASINGS = [['auto', 'As in Look'], ['clear', 'Frame'], ['glass', 'Glass'], ['solid', 'Solid'], ['bare', 'None']];
+const CASING = pick('casing', 'Casing', 'auto', CASINGS);
+
+/** Adds the drive wheel: its own small rotor, geared one to one to the shaft it takes from, wherever it is put. */
+function withDrive(made, p) {
+  made.bodies.push(body('take', 'pin', [circle(0, 0, p.psize)], { x: p.px, y: p.py, radius: p.psize, train: true, damping: 0.06, density: 0.4, balanced: true }));
+  const wheel = made.ports.find((q) => q.name === 'wheel'); made.takeFrom = wheel.body; wheel.body = 'take';
+  return made;
+}
+const unit = (label, group, hint, props, make) => ({ label, group, hint, module: true, props: [...props, ...MAINS, ...DRIVE_PROPS, CASING], make: (p) => withDrive(make(p), p) });
 
 export const MODULES = {
   m_boiler: unit('Boiler', 'mpower', 'Burns away and fills the steam main. Feed it ore through a furnace for more.', [num('heat', 'Fire', 2.5, 0.2, 8), num('max', 'Safety valve', 4, 1.5, 6, 0.1, 'bar')], () => chassis()),

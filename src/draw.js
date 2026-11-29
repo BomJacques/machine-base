@@ -4,13 +4,13 @@ import { place, rad, TAU } from './geom.js';
 import { worldShapes } from './sim.js';
 import { describe } from './parts.js';
 import { isModule } from './modules.js';
-import { moduleArt, drawOre } from './moddraw.js';
+import { moduleArt, drawOre, casingOf } from './moddraw.js';
 import { routePoints, beltRuns } from './route.js';
 import { BELT_WIDTH, beltLoop, alongLoop, beltTravel } from './belt.js';
 import { mechArt } from './mechdraw.js';
 import { decorArt, paintLight } from './cozy.js';
 
-export const LOOK_DEFAULTS = Object.freeze({ style: 'workshop', line: 1.6, grid: true, shadow: true, effects: true, pipes: true, wires: true, labels: false, haze: true, mains: 1, network: false, light: 'day', paper: null });
+export const LOOK_DEFAULTS = Object.freeze({ style: 'workshop', line: 1.6, grid: true, shadow: true, effects: true, pipes: true, wires: true, labels: false, haze: true, mains: 1, network: false, light: 'day', casing: 'clear', paper: null });
 export const STYLES = [['workshop', 'Workshop'], ['blueprint', 'Blueprint'], ['ink', 'Ink'], ['night', 'Night shift'], ['silhouette', 'Silhouette']];
 
 const BASE = { steel: '#8f9bab', brass: '#d3a03c', copper: '#c8703f', iron: '#5d6572', wood: '#b98a55', rubber: '#d4574e', cork: '#dcb583', paint: '#3f8f83', red: '#cf4a3c', cream: '#efe6cf', hose: '#4a4f57', belt: '#3b3b40', rope: '#a58455' };
@@ -275,8 +275,16 @@ export function paintBelt(p, loop, look, travel, way = 1) {
 /** Parts whose drawing has no rim of the right size where a belt would sit: they get a drive pulley of their own. */
 const needsPulley = (type) => isModule(type) || ['cam', 'paddle', 'worm', 'waterwheel', 'windmill'].includes(type);
 /** A drive pulley on its bearing, turning with the shaft under it, so that a belt is seen to be driving something. */
-function drivePulley(p, body) {
-  const c = p.ctx; const r = body.radius;
+function drivePulley(p, sim, body) {
+  const c = p.ctx; const r = body.radius; const part = body.part;
+  // moved off the middle of a module, it is fed by a short chain from the shaft
+  if (isModule(part.type) && Math.hypot(part.p.px, part.p.py) > 0.05) {
+    const from = sim.parts.get(part.id).bodies[sim.parts.get(part.id).def.takeFrom];
+    const d = Math.hypot(body.x - from.x, body.y - from.y); const nx = (-(body.y - from.y) / d) * 0.07; const ny = ((body.x - from.x) / d) * 0.07;
+    c.save(); c.setLineDash([0.05, 0.05]); c.lineDashOffset = -body.a * 0.07;
+    for (const k of [1, -1]) p.line(from.x + nx * k, from.y + ny * k, body.x + nx * k, body.y + ny * k, p.pal.belt, p.lw * 2.4);
+    c.restore(); p.disc(from.x, from.y, 0.09, p.fill(BASE.brass));
+  }
   c.save(); c.translate(body.x, body.y);
   p.disc(0, 0, r * 1.12, p.pal.flat ? p.pal.fill() : 'rgba(30,22,10,.18)', null);
   p.disc(0, 0, r, p.fill(BASE.steel)); p.disc(0, 0, r * 0.76, p.fill(BASE.iron), p.pal.line, p.lw * 0.7);
@@ -287,13 +295,36 @@ function drivePulley(p, body) {
   c.restore();
 }
 
+/** Whether a wheel is a module's drive wheel set behind the unit. */
+const tucked = (body) => isModule(body.part.type) && body.part.p.pbehind;
+/** The tucked wheels of one layer and the belts on them, drawn before that layer's units. */
+function drawBehind(p, sim, layer) {
+  for (const l of sim.doc.links) {
+    if (l.type !== 'belt') continue;
+    const shape = beltShape(sim, l); if (!shape) continue;
+    const hidden = [shape.A, shape.B].filter((W) => tucked(W) && layerOf(W.part) === layer); if (!hidden.length) continue;
+    for (const W of hidden) drivePulley(p, sim, W);
+    paintBelt(p, beltLoop(shape, l.p.crossed), l.p, beltTravel(shape.A.a + (shape.A.spin || 0), shape.A.radius), beltWay(shape.A));
+  }
+}
+
 function drawBelts(p, sim, layer) {
+  const c_ = p.ctx;
   for (const l of sim.doc.links) {
     if (l.type !== 'belt' || linkLayer(sim, l) !== layer) continue;
     const shape = beltShape(sim, l); if (!shape) continue;
-    const { A, B } = shape;
-    for (const W of [A, B]) if (needsPulley(W.part.type)) drivePulley(p, W);
+    const { A, B } = shape; const hidden = [A, B].filter(tucked);
+    // A belt on a wheel that is tucked behind its unit was already drawn once before the units. Here it is laid again
+    // everywhere except over the units of that depth, so that it passes behind them and still wraps the wheel at its other end.
+    c_.save();
+    if (hidden.length) {
+      // one clip for each unit, so that two units that overlap still both hide it
+      const depths = new Set(hidden.map((W) => layerOf(W.part)));
+      for (const q of sim.doc.parts) { if (!isModule(q.type) || !depths.has(layerOf(q))) continue; c_.beginPath(); c_.rect(-1000, -1000, 2000, 2000); c_.rect(q.x - 1, q.y - 0.8, 2, 1.6); c_.clip('evenodd'); }
+    }
+    for (const W of [A, B]) if (needsPulley(W.part.type) && !tucked(W)) drivePulley(p, sim, W);
     paintBelt(p, beltLoop(shape, l.p.crossed), l.p, beltTravel(A.a + (A.spin || 0), A.radius), beltWay(A));
+    c_.restore();
     for (const [x, y] of l.pins || []) p.disc(x, y, 0.05 + 0.03 * l.p.thick, p.fill(BASE.steel));
   }
 }
@@ -460,7 +491,7 @@ export function drawMachine(ctx, sim, opts, W, H) {
     const color = colorOf(part);
     const home = (fn) => { ctx.save(); ctx.translate(part.x, part.y); ctx.rotate(rad(part.a || 0)); fn(); ctx.restore(); };
     const at = (b, fn, extra = 0) => { ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a + extra); fn(); ctx.restore(); };
-    if (shadow && isModule(part.type)) { home(() => p.rect(0, 0, 1.96, 1.56, shadow, 0.07, null)); return; }
+    if (shadow && isModule(part.type)) { if (casingOf(part, look) === 'solid') home(() => p.rect(0, 0, 1.96, 1.56, shadow, 0.07, null)); return; }
     const q = shadow ? { ...p, fill: () => shadow, disc: (x, y, r) => p.disc(x, y, r, shadow, null), shape: (pts) => p.shape(pts, shadow, null), rect: (x, y, w, h, f, r) => p.rect(x, y, w, h, shadow, r, null), line: () => {}, text: () => {}, finish: (f) => { if (f) p.finish(shadow, null); } } : p;
     ART[part.type](q, s, { home, at, color, sim, t: sim.t, bar: Object.values(s.P.air).length ? sim.pressure(part.id) : 1, live: Boolean(opts.live) });
     if (sim.jammed.has(part.id) && !shadow) home(() => { p.disc(0, 0, 0.2, 'rgba(207,74,60,.9)', null); p.text('JAM', 0, 0, 0.17, '#fff', 800); });
@@ -476,15 +507,17 @@ export function drawMachine(ctx, sim, opts, W, H) {
       for (const part of here) if (part.type !== 'sensor' && part.type !== 'lamp') drawPart(part, 'rgba(30,22,10,.16)');
       ctx.restore();
     }
-    let beltsDrawn = false; let linksDrawn = false; let oreDrawn = false;
+    let beltsDrawn = false; let linksDrawn = false; let oreDrawn = false; let behindDrawn = false;
     const links = () => { if (look.pipes) drawPipes(p, sim, layer); drawRopesRodsSprings(p, sim, layer); linksDrawn = true; };
     for (const part of here) {
       const order = LAYER[part.type] ?? 5;
+      if (!behindDrawn && order >= 0.5) { drawBehind(p, sim, layer); behindDrawn = true; }
       if (!oreDrawn && order > 0.5) { drawOre(p, sim, layer); oreDrawn = true; }
       if (!beltsDrawn && order > 4) { drawBelts(p, sim, layer); beltsDrawn = true; }
       if (!linksDrawn && order >= 9) links();
       drawPart(part);
     }
+    if (!behindDrawn) drawBehind(p, sim, layer);
     if (!oreDrawn) drawOre(p, sim, layer);
     if (!beltsDrawn) drawBelts(p, sim, layer);
     if (!linksDrawn) links();

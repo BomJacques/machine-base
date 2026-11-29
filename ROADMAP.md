@@ -16,6 +16,7 @@ The aim: machinery that just runs. Connect modular equipment for different funct
 - Fixed: belts onto modules sit on a visible drive pulley, and pipes have fittings on both sides of a module.
 - **New components:** classic mechanisms, natural power, workshop modules and electricity.
 - **Cozy:** day, evening, night and a passing day with glowing lights; gentle workshop sounds; a cat, a tinkerer and decor.
+- **Drive wheels** on modules can be moved, sized and tucked behind; **see-through casings** so that machines can be stacked.
 
 ## Next phase
 

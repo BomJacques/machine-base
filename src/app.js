@@ -3,7 +3,7 @@
 import { PARTS, GROUPS, EXTRA_GROUPS, DECOR_GROUPS, MODULE, describe, cleanProps } from './parts.js';
 import { LIGHTS } from './cozy.js';
 import { createSound, soundOf } from './sound.js';
-import { isModule, couplings } from './modules.js';
+import { isModule, couplings, DRIVE_PROPS, CASINGS } from './modules.js';
 import { newDoc, addPart, addLink, partById, portsOf, removeParts, copyParts, pasteParts, addStroke, snapPart, dominoRow, nextSlot, pruneLinks, cleanDoc, fitRail, autoLink, linkFits, LINKS, LINK_TYPES, MAX_PARTS } from './doc.js';
 import { createSim, worldShapes, ropePathOrder, WORLD_DEFAULTS } from './sim.js';
 import { PINNABLE, MAX_PINS, snapPin } from './route.js';
@@ -151,6 +151,7 @@ function adopt(raw) {
   if (typeof raw.sound === 'boolean') S.sound = raw.sound;
   if (Number.isFinite(raw.volume)) S.volume = clamp(raw.volume, 0, 1);
   if (LIGHTS.some(([k]) => k === look.light)) S.look.light = look.light;
+  if (CASINGS.some(([k]) => k !== 'auto' && k === look.casing)) S.look.casing = look.casing;
   S.take = cleanTake(raw.take); S.viewer = null; S.frame = 0;
   return true;
 }
@@ -335,7 +336,12 @@ const SIZERS = {
   funnel: [(p) => [p.top / 2, p.height / 2], (p, x, y) => ({ top: 2 * Math.abs(x), height: 2 * Math.abs(y) })], domino: [(p) => [0, p.height / 2], (p, x, y) => ({ height: 2 * Math.abs(y) })], bellows: [(p) => [p.width / 2, p.height + 0.05], (p, x, y) => ({ width: 2 * Math.abs(x), height: y - 0.05 })],
 };
 function handles(c, sim, part) {
-  if (S.mode !== 'edit' || S.tool !== 'select' || part.locked || isModule(part.type)) return [];
+  if (S.mode !== 'edit' || S.tool !== 'select' || part.locked) return [];
+  if (isModule(part.type)) {
+    // the drive wheel: both knobs stand off it, so that the unit can still be dragged by its middle
+    const centre = c.toScreen(part.x + part.p.px, part.y + part.p.py); const away = Math.max(part.p.psize * c.k + (touchy() ? 22 : 15), touchy() ? 42 : 30); const k = Math.SQRT1_2;
+    return [{ kind: 'wheel', x: centre[0] - away * k, y: centre[1] - away * k, from: centre, ring: part.p.psize * c.k }, { kind: 'wheelsize', x: centre[0] + away * k, y: centre[1] + away * k, from: centre }];
+  }
   const a = rad(part.a); const b = boundsOf(sim, part); if (!b) return [];
   const [sx, sy] = c.toScreen(part.x, part.y);
   const reach = Math.max(0.15, Math.min((b[3] - b[1]) / 2, 0.8)) * c.k + 30;
@@ -359,6 +365,13 @@ function paintSelection(ctx, c, sim, accent) {
       const [x0, y0] = c.toScreen(b[0], b[3]); const [x1, y1] = c.toScreen(b[2], b[1]);
       ctx.setLineDash([5, 4]); ctx.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10); ctx.setLineDash([]);
       for (const g of handles(c, sim, part)) {
+        if (g.kind === 'wheel' || g.kind === 'wheelsize') {
+          ctx.beginPath(); ctx.moveTo(...g.from); ctx.lineTo(g.x, g.y); ctx.stroke();
+          if (g.ring) { ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(g.from[0], g.from[1], g.ring, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+          ctx.beginPath(); if (g.kind === 'wheel') ctx.arc(g.x, g.y, 10, 0, Math.PI * 2); else ctx.rect(g.x - 7, g.y - 7, 14, 14); ctx.fillStyle = g.kind === 'wheel' ? accent : '#fff'; ctx.fill(); ctx.stroke();
+          if (g.kind === 'wheel') { ctx.save(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(g.x - 6, g.y); ctx.lineTo(g.x + 6, g.y); ctx.moveTo(g.x, g.y - 6); ctx.lineTo(g.x, g.y + 6); ctx.stroke(); ctx.restore(); }
+          continue;
+        }
         if (g.kind === 'turn') { ctx.beginPath(); ctx.moveTo(...g.from); ctx.lineTo(g.x, g.y); ctx.stroke(); }
         ctx.beginPath(); if (g.kind === 'turn') ctx.arc(g.x, g.y, 9, 0, Math.PI * 2); else ctx.rect(g.x - 7, g.y - 7, 14, 14); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
       }
@@ -664,7 +677,7 @@ function gestures() {
       }
       const sel = selectedPart();
       const onSel = Boolean(sel) && hitDistance(S.sim, sel, wx, wy, (coarse ? 14 : 7) / cam().k) != null;
-      if (sel) { const grab = handles(cam(), S.sim, sel).find((q) => Math.hypot(sx - q.x, sy - q.y) < (onSel ? (coarse ? 15 : 8) : (coarse ? 24 : 13))); if (grab) { g.type = grab.kind; g.part = sel; if (grab.kind === 'size') { const at = SIZERS[sel.type][0](sel.p); const from = unplace(sel.x, sel.y, rad(sel.a), wx, wy); g.off = [at[0] - from[0], at[1] - from[1]]; } return; } }
+      if (sel) { const grab = handles(cam(), S.sim, sel).find((q) => Math.hypot(sx - q.x, sy - q.y) < (onSel ? (coarse ? 15 : 8) : (coarse ? 24 : 13))); if (grab) { g.type = grab.kind; g.part = sel; if (grab.kind === 'wheel') g.off = [sel.p.px - wx, sel.p.py - wy]; if (grab.kind === 'wheelsize') g.off = sel.p.psize - Math.hypot(wx - sel.x - sel.p.px, wy - sel.y - sel.p.py); if (grab.kind === 'size') { const at = SIZERS[sel.type][0](sel.p); const from = unplace(sel.x, sel.y, rad(sel.a), wx, wy); g.off = [at[0] - from[0], at[1] - from[1]]; } return; } }
       const hit = pick(sx, sy, coarse); g.hit = hit;
       // the part already picked keeps hold, even with others under it; inside its dashed box counts too, where nothing else is
       const part = onSel ? sel : hit?.kind === 'part' ? partById(S.doc, hit.id) : !hit && sel && inBox(sel, wx, wy) ? sel : null;
@@ -723,6 +736,12 @@ function gestures() {
     } else if (g.type === 'size') {
       const part = g.part; const [px, py] = unplace(part.x, part.y, rad(part.a), wx, wy); const lx = px + g.off[0]; const ly = py + g.off[1];
       part.p = cleanProps(part.type, { ...part.p, ...Object.fromEntries(Object.entries(SIZERS[part.type][1](part.p, lx, ly)).map(([k, v]) => [k, Math.round(v * 100) / 100])) }); S.sim = createSim(S.doc); render();
+    } else if (g.type === 'wheel' || g.type === 'wheelsize') {
+      const part = g.part; const round = (v) => Math.round(v * 100) / 100;
+      let next;
+      if (g.type === 'wheel') { let px = wx + g.off[0]; let py = wy + g.off[1]; if (Math.hypot(px, py) < 0.07) { px = 0; py = 0; } next = { px: round(px), py: round(py) }; } else next = { psize: round(Math.hypot(wx - part.x - part.p.px, wy - part.y - part.p.py) + g.off) };
+      part.p = cleanProps(part.type, { ...part.p, ...next }); rejoin(); S.sim = createSim(S.doc); render();
+      setMessage(g.type === 'wheel' ? `Drive wheel ${part.p.px || part.p.py ? `moved ${part.p.px} across, ${part.p.py} up` : 'in the middle'}.` : `Drive wheel size ${part.p.psize}.`);
     } else if (g.type === 'grab') {
       if (first) S.sim.grab(g.body, ...cam().toWorld(g.sx, g.sy));
       S.sim.drag(wx, wy); if (!S.playing) setMessage('Paused: press Run and it will follow.');
@@ -735,7 +754,7 @@ function gestures() {
       render();
     } else if (g.type === 'erase') g.changed = eraseAt(sx, sy) || g.changed;
   });
-  const cancel = () => { if (!g) return; if (g.type === 'pin' && g.moved) finishEdit(); if (g.type === 'grab') S.sim.letGo(); if ((g.type === 'move' || g.type === 'turn' || g.type === 'size') && g.moved) finishEdit(); if (g.type === 'ink') { S.doc.ink = S.doc.ink.filter((s) => s !== g.stroke); render(); } if (g.type === 'erase' && g.changed) finishEdit(); };
+  const cancel = () => { if (!g) return; if (g.type === 'pin' && g.moved) finishEdit(); if (g.type === 'grab') S.sim.letGo(); if (['move', 'turn', 'size', 'wheel', 'wheelsize'].includes(g.type) && g.moved) finishEdit(); if (g.type === 'ink') { S.doc.ink = S.doc.ink.filter((s) => s !== g.stroke); render(); } if (g.type === 'erase' && g.changed) finishEdit(); };
   const up = (e) => {
     if (e.pointerType === 'pen') penDown = false;
     touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
@@ -756,7 +775,7 @@ function gestures() {
       else setMessage('Pin picked. Drag it to move it; double-click or hold it to take it out.');
       return;
     }
-    if ((was.type === 'move' || was.type === 'turn' || was.type === 'size') && was.moved) {
+    if (['move', 'turn', 'size', 'wheel', 'wheelsize'].includes(was.type) && was.moved) {
       if (was.type !== 'turn') { const p = was.part; for (const l of S.doc.links) if (l.type === 'rod' && (l.a.part === p.id || l.b.part === p.id)) { const note = fitRail(S.doc, l); if (note) setMessage(note); } }
       finishEdit(); return;
     }
@@ -815,7 +834,7 @@ function chipArt(canvas, type) {
   const W = canvas.width; const H = canvas.height; const pad = type === 'sensor' ? 0.1 : 0.24;
   const fitK = Math.min(W / (sim.world.width + 0.5), H / (sim.world.height + 0.7));
   const k = Math.min(W / (b[2] - b[0] + pad), H / (b[3] - b[1] + pad), 150);
-  drawMachine(canvas.getContext('2d'), sim, { look: { ...S.look, light: 'day', network: false, grid: false, shadow: false, labels: false, line: 1.3 }, view: { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, zoom: k / fitK }, transparent: !['blueprint', 'night'].includes(S.look.style) }, W, H);
+  drawMachine(canvas.getContext('2d'), sim, { look: { ...S.look, casing: 'glass', light: 'day', network: false, grid: false, shadow: false, labels: false, line: 1.3 }, view: { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, zoom: k / fitK }, transparent: !['blueprint', 'night'].includes(S.look.style) }, W, H);
 }
 const chipCache = new Map();
 function chip(type, label) {
@@ -865,8 +884,9 @@ function partListSection() {
     iconBtn(q.locked ? 'lock' : 'unlock', q.locked ? 'Unlock' : 'Lock', `lock-${q.id}`, () => change(() => { q.locked = !q.locked; }), { 'aria-pressed': String(q.locked) }),
     iconBtn('close', 'Delete', `del-${q.id}`, () => { S.sel = { kind: 'part', id: q.id }; deleteSelection(); }, { disabled: q.locked })))) : hint('Nothing yet. Tap a part above to add it.', 'empty-hint'));
 }
-function partProps(q) {
-  return PARTS[q.type].props.map((d) => {
+function partProps(q, only = null) {
+  const list = PARTS[q.type].props.filter((d) => (only ? only.includes(d.k) : !(isModule(q.type) && (d.k === 'casing' || DRIVE_PROPS.some((x) => x.k === d.k)))));
+  return list.map((d) => {
     const id = d.k; const value = q.p[d.k];
     const apply = (v) => { q.p = cleanProps(q.type, { ...q.p, [d.k]: v }); pruneLinks(S.doc); };
     if (d.kind === 'num') return numRow({ label: d.label, id, value, min: d.min, max: d.max, step: d.step, unit: d.unit, help: d.help, def: d.def, set: (v) => change(() => apply(v), { panel: false }), done: () => renderPanel() });
@@ -888,6 +908,8 @@ function partSections() {
   const def = PARTS[q.type]; const links = S.doc.links.filter((l) => l.a.part === q.id || l.b.part === q.id || l.via?.includes(q.id)); const ports = portsOf(q);
   return [
     section(def.label, def.hint ? hint(def.hint) : null, h('div', { class: 'btnrow' }, btn('Duplicate', 'part-dup', duplicateSelection), btn(q.locked ? 'Unlock' : 'Lock', 'part-lock', () => change(() => { q.locked = !q.locked; })), btn('Delete', 'part-delete', deleteSelection, { disabled: q.locked })), ...partProps(q)),
+    isModule(q.type) ? driveSection(q) : null,
+    isModule(q.type) ? section('Casing', ...partProps(q, ['casing']), hint('Anything but Solid lets you see the units behind. To stack one over another, give them different depths.')) : null,
     isModule(q.type) ? section('Coupled to', hint(coupledText(q), 'coupled')) : null,
     section('Place',
       enumRow({ label: 'Depth', id: 'depth', value: String(q.layer ?? 1), options: LAYERS, set: (v) => change(() => { q.layer = Number(v); }) }),
@@ -897,6 +919,15 @@ function partSections() {
     section('Connections', ports.length ? h('div', { class: 'btnrow' }, ports.map((p) => btn(`Join ${p.label}`, `join-${p.name}`, () => { setTool('connect'); S.linkType = 'auto'; refreshStageTools(); S.pending = { end: { part: q.id, port: p.name }, kind: p.kind, via: [], pins: [] }; setMessage(connectPrompt()); render(); }))) : hint('This part has nothing to join.'), h('div', { class: 'scene-list' }, links.map(linkRow))),
     section('Colour', swatches(PART_COLOURS, q.color || colorOf(q), 'colour', (c) => change(() => { q.color = c; }), 'Part colour'), h('div', { class: 'btnrow' }, btn('Usual colour', 'colour-reset', () => change(() => { q.color = null; }), { disabled: !q.color }))),
   ].filter(Boolean);
+}
+const WHEEL_SPOTS = [['centre', 'Middle', 0, 0], ['top', 'Top', 0, 0.45], ['bottom', 'Bottom', 0, -0.45], ['left', 'Left', -0.62, 0], ['right', 'Right', 0.62, 0]];
+/** The wheel a belt runs on: where it sits on the unit, how big, and in front or behind. */
+function driveSection(q) {
+  const others = S.doc.parts.filter((x) => isModule(x.type) && x !== q);
+  return section('Drive wheel', hint('Belts run on this wheel. Drag its round knob on the stage to move it and the square one to size it.'),
+    h('div', { class: 'chips', role: 'group', 'aria-label': 'Where the drive wheel sits' }, WHEEL_SPOTS.map(([id, label, px, py]) => h('button', { type: 'button', class: 'pchip', testid: `wheel-${id}`, 'aria-pressed': String(q.p.px === px && q.p.py === py), onClick: () => change(() => { Object.assign(q.p, { px, py }); }) }, label))),
+    ...partProps(q, DRIVE_PROPS.map((d) => d.k)),
+    h('div', { class: 'btnrow' }, btn('Same on every unit', 'wheel-all', () => change(() => { for (const x of others) for (const d of DRIVE_PROPS) x.p[d.k] = q.p[d.k]; }), { disabled: !others.length })));
 }
 function coupledText(q) {
   const list = couplings(S.doc.parts).filter((c) => c.a === q || c.b === q).map((c) => { const other = c.a === q ? c.b : c.a; const side = c.dir === 'h' ? (c.a === q ? 'right' : 'left') : (c.a === q ? 'above' : 'below'); return `${PARTS[other.type].label} (${side})`; });
@@ -974,6 +1005,7 @@ function lookSections() {
       numRow({ label: 'Line weight', id: 'look-line', value: S.look.line, min: 0.2, max: 6, step: 0.1, def: LOOK_DEFAULTS.line, set: (v) => set('line', v, false), done: () => renderPanel() }),
       swatches(['#efe9da', '#ffffff', '#1d4e86', '#17181d', '#dfe8d8', '#f2d9c9'], S.look.paper, 'paper', (c) => set('paper', c), 'Paper colour'),
       h('div', { class: 'btnrow' }, btn('Style’s own paper', 'paper-reset', () => set('paper', null), { disabled: !S.look.paper }))),
+    section('Module casing', h('div', { class: 'chips', role: 'group', 'aria-label': 'Casing of every module' }, CASINGS.filter(([k]) => k !== 'auto').map(([k, l]) => h('button', { type: 'button', class: 'pchip', testid: `casing-${k}`, 'aria-pressed': String(S.look.casing === k), onClick: () => set('casing', k) }, l))), hint('For every module left on “As in Look”. A single module can differ: see its Part settings.')),
     section('Pipes in modules', numRow({ label: 'Main thickness', id: 'look-mains', value: S.look.mains, min: 0.4, max: 2.5, step: 0.1, unit: '×', def: 1, help: 'The steam and air mains that run through every module. Single connections are shaped in the Links tab.', set: (v) => set('mains', v, false), done: () => renderPanel() })),
     section('Show', flagRow('Network view', 'network', 'Shows what joins to what: gold drive, orange steam, teal air, green signals.'), flagRow('Dim what is further back', 'haze', 'Veils each layer behind the one in front.'), flagRow('Grid', 'grid'), flagRow('Shadows', 'shadow'), flagRow('Steam, glow and gusts', 'effects'), flagRow('Pipes', 'pipes', 'Hide them for a cleaner picture. They still carry air.'), flagRow('Wires', 'wires', 'Signal wires: dashed lines.'), flagRow('Part names', 'labels')),
     section('Placing', enumRow({ label: 'Snap to grid', id: 'grid-snap', value: String(S.snap.grid), options: [['0', 'Off'], ['0.1', '0.1'], ['0.25', '¼'], ['0.5', '½']], set: (v) => { S.snap.grid = Number(v); save(); renderPanel(); } }),

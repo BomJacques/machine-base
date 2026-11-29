@@ -205,8 +205,10 @@ export function snapPart(doc, part, x, y, { grid = 0, gears = true, reach = 0.16
     let best = null;
     for (const q of doc.parts) {
       if (q.id === part.id || !wheelish(q)) continue;
-      const d = Math.hypot(x - q.x, y - q.y);
-      if (d < reach) { if (!best || d < best.err) best = { x: q.x, y: q.y, err: d, note: 'shaft', with: q.id }; continue; }
+      // on a module, wheels click on to its drive wheel wherever that has been put
+      const qx = q.x + (isModule(q.type) ? q.p.px : 0); const qy = q.y + (isModule(q.type) ? q.p.py : 0);
+      const d = Math.hypot(x - qx, y - qy);
+      if (d < reach) { if (!best || d < best.err) best = { x: qx, y: qy, err: d, note: 'shaft', with: q.id }; continue; }
       const geared = (TOOTHED.has(part.type) || part.type === 'worm') && (TOOTHED.has(q.type) || q.type === 'worm') && (TOOTHED.has(part.type) || TOOTHED.has(q.type));
       if (!geared) continue;
       const want = pitchR(part) + pitchR(q); const err = Math.abs(d - want);

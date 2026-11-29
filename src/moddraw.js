@@ -40,11 +40,19 @@ export function puffs(p, x, y, t, k = 1, seed = 0) {
 }
 
 /** The frame, the three mains and the joints to the neighbours. */
+/** How a module's casing is drawn: its own choice, or the one chosen for them all in Look. */
+export const casingOf = (part, look) => (part.p.casing === 'auto' ? look.casing : part.p.casing);
+
 function frame(p, s, o, panel = true) {
-  const part = s.part; const q = part.p;
-  p.rect(0, 0, MOD_W - 0.04, MOD_H - 0.04, p.fill(o.color), 0.07);
-  if (panel) p.rect(0, 0, MOD_W - 0.2, MOD_H - 0.2, null, 0.05, p.pal.line, p.lw * 0.45);
-  for (const x of [-half + 0.09, half - 0.09]) for (const y of [-tall + 0.09, tall - 0.09]) p.disc(x, y, 0.025, p.pal.line, null);
+  const part = s.part; const q = part.p; const casing = casingOf(part, p.look);
+  // only a solid casing hides what is behind it
+  if (casing === 'solid') p.rect(0, 0, MOD_W - 0.04, MOD_H - 0.04, p.fill(o.color), 0.07);
+  else if (casing === 'glass') { p.ctx.save(); p.ctx.globalAlpha *= 0.28; p.rect(0, 0, MOD_W - 0.04, MOD_H - 0.04, p.fill(o.color), 0.07, null); p.ctx.restore(); }
+  if (casing !== 'bare') {
+    if (casing !== 'solid') p.rect(0, 0, MOD_W - 0.04, MOD_H - 0.04, null, 0.07, part.color || p.pal.line, part.color ? p.lw * 2 : p.lw * 0.8);
+    if (panel && casing !== 'clear') p.rect(0, 0, MOD_W - 0.2, MOD_H - 0.2, null, 0.05, p.pal.line, p.lw * 0.45);
+    for (const x of [-half + 0.09, half - 0.09]) for (const y of [-tall + 0.09, tall - 0.09]) p.disc(x, y, 0.025, p.pal.line, null);
+  }
   const joints = o.sim.couplings.filter((c) => c.a === part.id || c.b === part.id);
   const sides = { left: joints.find((c) => c.b === part.id && c.dir === 'h'), right: joints.find((c) => c.a === part.id && c.dir === 'h'), below: joints.find((c) => c.b === part.id && c.dir === 'v'), above: joints.find((c) => c.a === part.id && c.dir === 'v') };
   // pipes along the top and bottom, glowing with their pressure

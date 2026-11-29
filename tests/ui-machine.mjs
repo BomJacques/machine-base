@@ -81,6 +81,30 @@ const moved3 = (await doc()).parts[3]; await drag(await at(moved3.x + 0.3, moved
 check('and dragged back against its neighbour it clicks on again', (await ev(() => window.__machineBase.S.sim.couplings.length)) === 3 && (await doc()).parts[3].x === 0, (await doc()).parts[3]);
 await ev((id) => window.__machineBase.selectIt({ kind: 'part', id }, { tab: true }), mods[1].id); await wait(150);
 check('a module’s settings say what it is coupled to, and it has no turn', /Boiler \(left\).*Air compressor \(right\)/.test(await q('coupled').textContent()) && (await q('num-a').count()) === 0, await q('coupled').textContent());
+// the drive wheel
+await q('tab-Part').click(); const unitAt = (await doc()).parts[1];
+const wheelKnob = async (kind) => (await ev((id) => window.__machineBase.handlesOf(id), unitAt.id)).find((h) => h.kind === kind);
+let k1 = await wheelKnob('wheel'); await drag(k1, { x: k1.x + 36, y: k1.y - 18 });
+let u = (await doc()).parts[1];
+check('the round knob moves the drive wheel and leaves the unit where it is', u.p.px > 0.3 && u.p.py > 0.15 && u.x === unitAt.x && u.y === unitAt.y, [u.p.px, u.p.py, u.x]);
+const k2 = await wheelKnob('wheelsize'); await drag(k2, { x: k2.x + 18, y: k2.y + 18 });
+u = (await doc()).parts[1]; check('the square knob sizes it', u.p.psize > 0.4 && u.p.px > 0.3, u.p.psize);
+await q('wheel-left').click(); await wait(150); check('a chip puts it at one side', (await doc()).parts[1].p.px === -0.62 && (await doc()).parts[1].p.py === 0);
+await q('wheel-all').click(); await wait(150); check('and the same wheel can be given to every unit', (await doc()).parts.every((x) => x.p.px === -0.62 && x.p.psize === u.p.psize));
+await ev(() => { const m = window.__machineBase; m.change(() => { m.addAt; }); m.addAt('pulley', 2, 5); }); await wait(150);
+await ev(() => { const m = window.__machineBase; const d = m.S.doc; const unit = d.parts[1]; const wheel = d.parts.at(-1); m.change(() => { d.links.push({ id: 'l900', type: 'belt', a: { part: unit.id, port: 'wheel' }, b: { part: wheel.id, port: 'wheel' }, pins: [], p: { crossed: false, style: 'flat', thick: 1.5, pitch: 1, marks: 'none', color: '#cf4a3c', trim: null, bend: 0.5 } }); }); m.selectIt(null); });
+await wait(300); const front = await pixels();
+await ev(() => { const m = window.__machineBase; m.change(() => { m.S.doc.parts[1].p.pbehind = true; }); }); await wait(300); const behind = await pixels(); await shot('wheel-behind');
+check('a wheel tucked behind its unit is drawn behind it', front.h !== behind.h);
+await ev(() => { const m = window.__machineBase; m.change(() => { m.S.doc.links = []; m.S.doc.parts.pop(); }); m.selectIt({ kind: 'part', id: m.S.doc.parts[1].id }, { tab: true }); }); await wait(200);
+// casings and stacking
+await q('tab-Look').click(); const casings = new Set(); for (const c of ['clear', 'glass', 'solid', 'bare']) { await q(`casing-${c}`).click(); await wait(250); casings.add((await pixels()).h); }
+check('four casings each look different', casings.size === 4, casings.size);
+await q('casing-clear').click(); await wait(200); const alone = await pixels();
+await ev(() => { const m = window.__machineBase; m.change(() => { const base = m.S.doc.parts[0]; m.S.doc.parts.push({ ...structuredClone(base), id: 'p900', type: base.type, layer: 0, x: base.x + 0.5, y: base.y + 0.4 }); }); }); await wait(300);
+const stacked = await pixels(); await shot('stacked');
+check('a unit behind shows through a see-through one', alone.h !== stacked.h);
+await ev(() => { const m = window.__machineBase; m.change(() => { m.S.doc.parts.pop(); }); m.selectIt({ kind: 'part', id: m.S.doc.parts[1].id }, { tab: true }); }); await wait(200);
 await q('opt-depth-2').click(); await wait(150);
 check('moving it to the front layer uncouples it', (await doc()).parts[1].layer === 2 && (await ev(() => window.__machineBase.S.sim.couplings.length)) === 1);
 await ev(() => document.activeElement?.blur()); await page.keyboard.press('['); await wait(150);
